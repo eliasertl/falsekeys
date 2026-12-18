@@ -1,0 +1,19 @@
+falsekeys license and credits
+=============================
+
+falsekeys is licensed under the GNU General Public License, version 3 only
+(GPL-3.0-only). The full license text is in LICENSE.
+
+truekeys credit
+---------------
+falsekeys is an alternative to truekeys (https://github.com/FiveNine/truekeys)
+by FiveNine. truekeys is licensed under GPL-3.0. falsekeys keeps truekeys'
+native input behavior where the license allows it. Code copied or adapted from
+truekeys keeps its GPL-3.0 license and credits truekeys; every such file carries
+a note that says it was copied or adapted from truekeys.
+
+VISE
+----
+VISE (https://github.com/letilav0/VISE) is MIT licensed and is a required
+dependency for the in-game Keybinds screen. No VISE code is copied into this
+repository; the Luau script loads VISE's UI kit with require("ui_kit").

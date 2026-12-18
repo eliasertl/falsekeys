@@ -1,0 +1,9 @@
+/target/
+*.log
+.screen-watch/
+/.local/
+
+# Local-only agent notes and other machine-specific files. Never commit these.
+AGENTS.local.md
+*.local.*
+!AGENTS.local.example.md
