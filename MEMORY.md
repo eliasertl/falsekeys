@@ -1,0 +1,129 @@
+# MEMORY.md: running notes
+
+What exists, decisions made, and what was tested and how. Update after every
+tested piece of work.
+
+## Decisions (repository setup)
+
+- Repository: public `falsekeys` under `eliasertl` (GitHub), default branch
+  `main`. License GPL-3.0-only (`LICENSE` is the unchanged GPL-3.0 text,
+  `NOTICE` holds the truekeys and VISE credit notes).
+- Layout is a Cargo workspace: `crates/runtime` builds the DLL (`falsekeys.dll`,
+  package `falsekeys-runtime`, lib name `falsekeys`); `crates/controls` holds
+  platform-independent logic with unit tests (`falsekeys-controls`) and is
+  where input handling goes later.
+- No third-party Rust crates: the JSON reader/writer in
+  `crates/controls/src/json.rs` is small and local. The DLL uses Rust `std`
+  for file work and raw `kernel32` FFI only for `DllMain`, `CreateThread`,
+  `DisableThreadLibraryCalls` and `CloseHandle`.
+- Truekeys is GPL-3.0. No truekeys code is copied yet; every file later copied
+  or adapted from truekeys must keep its GPL-3.0 license header and a note.
+  truekeys was only inspected for its workspace layout and freestanding style
+  (`crates/runtime`, `crates/controls`, `.cargo/config.toml` with `rust-lld`).
+
+## Paths and files
+
+- Build output: `target/release/falsekeys.dll`.
+- Plugin data folder: `%LOCALAPPDATA%\falsekeys`
+  - `keybinds.json`: settings, owned by the DLL.
+  - `falsekeys.log`: plugin log (startup line with version, UTC time, pid,
+    data path and mailbox path; settings lines; errors).
+  - `status.json`: last status written every second.
+- Installed copies on the VODKA machine:
+  `%LOCALAPPDATA%\VODKA\mods\falsekeys.dll` and
+  `%LOCALAPPDATA%\VODKA\scripts\falsekeys.luau`.
+- VISE scripts root: `%LOCALAPPDATA%\VODKA\scripts` (UI kit in `scripts\lib`).
+- VISE log: `%LOCALAPPDATA%\VODKA\vise.log`.
+- Game install found at `D:\Other\Grand Theft Auto VI\game`; VODKA itself is
+  `C:\Users\Elias\AppData\Local\VODKA`.
+
+## `keybinds.json` schema (version 1)
+
+```json
+{
+  "version": 1,
+  "activeProfile": "Profile 1",
+  "profiles": {
+    "Profile 1": {
+      "move_left": ["A"]
+    }
+  }
+}
+```
+
+- `version` must be `1`.
+- `activeProfile` must be a non-empty string and must exist in `profiles`.
+- `profiles` maps a profile name to an object that maps an action id to an
+  array of key names (strings).
+- The DLL creates the file with the defaults above when it is missing. When
+  the file is invalid, it logs the reason, leaves the file untouched and uses
+  the defaults in memory.
+
+## Bridge DLL -> Luau UI
+
+- Problem: the VISE Luau sandbox has no file access (`io`, `os`, `loadfile`
+  are removed) and the DLL is loaded by VODKA, not by VISE, so the VISE host
+  event bus is not available to it.
+- Decision: use VISE's own command mailbox file,
+  `%LOCALAPPDATA%\VISE\custom_menu_cmd.json`, read by
+  `vise.menu.poll_cmd()`. Our script never calls `vise.menu.sync`, so VISE
+  treats it as a read-only mailbox listener and returns the raw file text.
+- The DLL rewrites that file every 1 second with a new `seq` and
+  `"owner":"falsekeys"`, `"profile":"<active profile>"`, `"version":"0.1.0"`,
+  `"pid"`, `"updated"` (Unix seconds). It also carries the usual `session`,
+  `menu_id`, `item_id`, `type:"action"` fields with our own namespace so other
+  readers ignore it safely.
+- The Luau script (`lua/falsekeys.luau`) polls every 250 ms, accepts only
+  payloads that contain `"owner":"falsekeys"`, reads `profile`, and marks the
+  plugin "connected" while new payloads keep arriving. After 6 seconds without
+  a new payload it shows `Plugin not running`.
+- Side note: VISE core rewrites `custom_menu_cmd.json` when `vise-menu` UI
+  sends a command; the DLL writes again within 1 second, and the UI keeps the
+  last good status during that gap.
+
+## VISE Keybinds page
+
+- `lua/falsekeys.luau` (`--!strict`) requires `ui_kit`, builds one `UI.page`
+  with title `Keybinds` and one tab `Bindings`, rows: `UI.info("Profile", ...)`
+  (profile name or `Plugin not running`) and `UI.header("Bindings")` with no
+  rows under it. `on_open` refreshes the rows; the tick refreshes them while
+  the page is open when the status changes.
+- Registers with `UI.register("Keybinds", page, { desc = "Keyboard and mouse
+  bindings for falsekeys." })`; logs `falsekeys: Keybinds page registered`.
+- VISE 0.6.2 installed in VODKA uses `UI.mods_key = "F10"` (docs on main say
+  F7). On this machine F10 also opens VODKA's own in-game overlay; Esc closes
+  the VODKA panel and the Mods page stays. F9 toggles VODKA's top-left
+  performance overlay, which otherwise covers the top-left part of the page
+  (title, tab, row label).
+- No own hotkey was added; the page is opened from the shared Mods menu.
+
+## Test log
+
+### 2026-12-18: setup, skeleton build, first game test
+
+- `cargo build --release -p falsekeys-runtime`: OK, 12.5 s, `falsekeys.dll`
+  214 KB.
+- `cargo test -p falsekeys-controls`: 10 passed. `cargo test -p
+  falsekeys-runtime`: 2 passed.
+- Load test without the game (Python `ctypes.WinDLL`): DLL loaded, background
+  thread wrote `falsekeys.log`, created `keybinds.json`, wrote `status.json`
+  and `C:\Users\Elias\AppData\Local\VISE\custom_menu_cmd.json`.
+- Game test through VODKA launcher (VODKA 0.7.7, VISE 0.6.2, game window
+  `Americas`, process `vodka.exe`):
+  - Starting the game needed a click on VODKA's Play button and a click in the
+    game window to pass the "Account Picker" screen, then about 4 minutes of
+    loading before VISE started scripts.
+  - `falsekeys.log` has the startup line with pid 34544 at 2026-12-18T20:49:55Z.
+  - `vise.log` has `falsekeys: Keybinds page registered`, `ui_kit: drawing with
+    game (game sprites)`, `ui_kit: text and buttons now in the game's own font
+    and icons`; no `ui_kit: ... failed` errors.
+  - Keyboard test: F10 opened the Mods page (and VODKA's F10 overlay); Esc
+    closed the VODKA overlay; Enter opened Keybinds; F9 hid VODKA's perf
+    overlay. Screenshot `shot-20261218-220019-417-monall.png` shows the page:
+    title `KEYBINDS`, tab `BINDINGS`, row `Profile  Profile 1` (from the
+    bridge), heading `BINDINGS`, empty content area, `BACK B` hint.
+  - Backspace went back to the Mods list (`shot-20261218-220035-861-monall.png`)
+    and a second Backspace closed it to gameplay
+    (`shot-20261218-220042-818-monall.png`).
+- Not yet tested: opening/choosing with the mouse, and the `Plugin not
+  running` state (planned by restarting without the DLL).
