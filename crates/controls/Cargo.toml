@@ -1,0 +1,10 @@
+[package]
+name = "falsekeys-controls"
+description = "Platform-independent logic for falsekeys: settings file and bridge payloads. Input handling comes later."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "falsekeys_controls"

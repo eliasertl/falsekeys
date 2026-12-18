@@ -1,0 +1,14 @@
+[package]
+name = "falsekeys-runtime"
+description = "The falsekeys Windows DLL that VODKA loads from its mods folder."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "falsekeys"
+crate-type = ["cdylib"]
+
+[dependencies]
+falsekeys-controls = { path = "../controls" }
