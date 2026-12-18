@@ -125,5 +125,21 @@ tested piece of work.
   - Backspace went back to the Mods list (`shot-20261218-220035-861-monall.png`)
     and a second Backspace closed it to gameplay
     (`shot-20261218-220042-818-monall.png`).
-- Not yet tested: opening/choosing with the mouse, and the `Plugin not
-  running` state (planned by restarting without the DLL).
+- VODKA 0.7.7 opens its own F10 overlay together with the VISE Mods page;
+  Esc closes the VODKA panel and the Mods page stays. F9 hides VODKA's
+  top-left performance overlay, which covers the page title/tab/row label.
+- Second game run without the DLL (DLL moved out of `mods`, game pid 23244):
+  `vise.log` again has `falsekeys: Keybinds page registered`; the page opened
+  with F10, Esc, Enter and showed `Plugin not running` in the Profile row
+  (`shot-20261218-220409-969-monall.png`). Backspace returned to the Mods list
+  and a second Backspace closed it to gameplay
+  (`shot-20261218-220429-958-monall.png`). No new lines were added to
+  `falsekeys.log` during this run, as expected. The DLL was moved back to
+  `mods\falsekeys.dll` afterwards.
+- Not tested: mouse input inside the VISE page (ui_kit menus are driven by
+  keyboard or gamepad per its Controls table, so there is no mouse navigation
+  in the kit to test).
+- Local tooling notes: `sw.py --scale` fails with a PIL error on this
+  machine, so screenshots were taken at scale 1 and resized with PIL; the
+  cursor was clipped to the left monitor until `ClipCursor(NULL)` was called.
+  Both are written down in `AGENTS.local.md`.

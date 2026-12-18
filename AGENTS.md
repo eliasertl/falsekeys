@@ -288,10 +288,16 @@ Notes that save time:
   screenshots. Exclusive fullscreen with HDR often gives black screenshots and
   ignores input.
 - Games read input once per frame. Give 0.1–0.3 s between actions (`wait`, or
-  `--interval`).
+  `--interval`). A very short key tap can be missed: hold a key for about
+  0.2–0.4 s (press, sleep, release) when a tap does nothing.
 - Navigate menus with keys and clicks, one step at a time, and take a
   screenshot after each step. For small menus use
   `screenshot --region x,y,w,h --scale 2` so text is readable.
+- Host launchers and overlays can share the same hotkey as the Mods menu
+  (F10) or cover parts of a VISE page (for example a performance panel in the
+  top-left). Close or hide the host overlay, then take the screenshot.
+- Large screenshots may be too big for the image reader. Resize a copy to
+  JPEG or PNG under the size limit (keep the original path for the report).
 - If the game screenshot is black (exclusive fullscreen, HDR, DRM/protected
   window, elevated game, locked screen): try windowed/borderless, turn HDR off,
   or run the terminal as administrator. If it is still black, stop pretending
