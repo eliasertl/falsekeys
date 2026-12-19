@@ -6,9 +6,11 @@ push one at a time. Update this file when an item is done or changes.
 1. **Full Keybinds screen (tabs and groups with action rows)** — done: tabs
    Vehicles, On Foot, Menus & UI and Settings with groups and read-only rows
    like `Move Left: A`; Settings shows the profile and plugin version.
-2. **Action table and default bindings** — the first action table (68 actions
-   with default keys) is in `crates/controls/src/actions.rs`; the full port of
-   truekeys' action table and bindings is still to do.
+2. **Action table and default bindings** — done: `crates/controls/src/actions.rs`
+   has 151 actions covering every binding of truekeys' default `truekeys.ini`
+   and control map (on foot, aiming, weapon wheel, vehicles, bicycle, boat,
+   aircraft, parachute, lockpicking minigames, menus & map); the Keybinds page
+   lists the same ids and groups.
 3. **Port truekeys' input handling** — keyboard and mouse reading, sending the
    game's own control actions (GPL-3.0, credit truekeys).
 4. **Multiple keys per action** — one action can hold several keys (for

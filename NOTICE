@@ -14,10 +14,12 @@ a note that says it was copied or adapted from truekeys.
 
 What is adapted from truekeys
 -----------------------------
-crates/controls/src/actions.rs (the first action ids, labels and default keys)
-and the tab and group layout of the Keybinds page in lua/falsekeys.luau are
-adapted from truekeys' default key layouts. No truekeys code or game hooks are
-copied yet.
+crates/controls/src/actions.rs (the action ids, labels and default keys of
+truekeys' default truekeys.ini and docs control map: on foot, aiming, weapon
+wheel, vehicles, radio, bicycle, boat, aircraft, parachute, lockpicking
+minigames and menus & map) and the tab and group layout of the Keybinds page
+in lua/falsekeys.luau are adapted from truekeys' default key layouts. No
+truekeys code or game hooks are copied yet.
 
 VISE
 ----

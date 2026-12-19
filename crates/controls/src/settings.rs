@@ -289,7 +289,7 @@ mod tests {
         profile.insert("jump".to_string(), vec![]);
         profile.insert("my_extra".to_string(), vec!["J".to_string()]);
         let field = settings.bindings_field();
-        assert!(!field.contains("jump="), "field: {field}");
+        assert!(!field.contains(";jump=") && !field.starts_with("jump="), "field: {field}");
         assert!(field.ends_with("my_extra=J"), "field: {field}");
     }
 

@@ -206,7 +206,47 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 26 passed, `cargo test -p
   falsekeys-runtime` 2 passed, release build OK.
 
+## Full action table (2026-12-19)
+
+- `crates/controls/src/actions.rs`: 151 actions, the full port of truekeys'
+  default layouts (`config/truekeys.ini` and the states of `docs/index.html`):
+  Vehicles (General 17, Cars 4, Motorbikes 1, Bicycles 4, Aircraft 11,
+  Boats 6), On Foot (Movement 7, Actions 17, Combat 6, Weapons 11, Camera 4,
+  Parachute 9), Menus & UI (Navigation 20, Map 9, Weapon Wheel 12, Radio 5,
+  Lockpicking Minigames 8). Existing ids kept; new ids added. New defaults
+  include `focus_mode` = Caps Lock + F14, `pause` = Esc + P, `menu_back` =
+  Left Ctrl + Backspace + Right Click, `menu_accept` = Enter + Space,
+  `look_behind` = C + Middle Click, `radio_prev`/`radio_next` = , / . + wheel,
+  weapon slots 1-9, `pressure_meter` Left Alt, `foot_rest` Backspace.
+- `lua/falsekeys.luau`: TABS lists the same 151 ids/labels in the same order
+  and groups; `VK_NAMES` now has F13 and F14. `NOTICE` updated.
+- Tests: one old assertion (`!field.contains("jump=")`) also matched
+  `bike_jump=`; now it checks the exact `jump` entry. `cargo test -p
+  falsekeys-controls` 27 passed, `cargo test -p falsekeys-runtime` 2 passed,
+  release build OK.
+
 ## Test log
+
+### 2026-12-19: full action table
+
+- Installed DLL + script, moved the old `keybinds.json` to
+  `keybinds.json.before-full-table`, started the game from the VODKA launcher
+  (pid 7304). `falsekeys.log`: `settings: created ... keybinds.json with
+  defaults`; `vise.log`: `falsekeys: Keybinds page registered`, no errors;
+  `keybinds.json` holds all 151 actions with defaults.
+- Vehicles tab 1/49 with General rows (`p1_small.jpg`); scrolled to Aircraft:
+  `Select Target Left Num 7`, `Select Target Right Num 9`, `Vertical Flight
+  Mode E` (`p9_small.jpg`). On Foot 1/60, scrolled: `Reset Actions to
+  Defaults` (`p6_small.jpg`), Combat with `Focus Mode Caps Lock + F14`,
+  `Switch Shoulder X`, `Greet / Positive Reply G`, `Dress / Taunt H`
+  (`p7_small.jpg`), Weapons 1-9 and `Previous Weapon Wheel Up`
+  (`p8_small.jpg`). Settings (`p2_small.jpg`) and Menus & UI 1/59 Navigation
+  with `Navigate Up/Down/Left/Right` (`p3_small.jpg`).
+- Backspace twice closed the page to gameplay (`final_small.jpg`).
+- Not tested: scrolling to the Bicycles, Parachute, Map, Weapon Wheel, Radio
+  and Lockpicking groups in the game (unit tests and the id/label check cover
+  them); wheel keys cannot be bound on the page (known, the wheel is not
+  captured).
 
 ### 2026-12-19: profile delete and rename
 
