@@ -154,7 +154,7 @@ local TABS: { TabDef } = {
                     { id = "attack", label = "Attack" },
                     { id = "aim", label = "Aim" },
                     { id = "focus_mode", label = "Focus Mode" },
-                    { id = "switch_shoulder", label = "Switch Shoulder" },
+                    { id = "switch_shoulder", label = "Switch Shoulder (Aim)" },
                     { id = "greet", label = "Greet / Positive Reply" },
                     { id = "interact_negative", label = "Dress / Taunt" },
                 },

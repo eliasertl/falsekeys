@@ -173,18 +173,18 @@ impl Default for Native {
 }
 
 impl Native {
-    /// Applies `want` (game action id -> (key code, second key code)): attaches
+    /// Applies `want` (game action id -> (key code, second key code, context)): attaches
     /// the game's keyboard device when it is not attached, restores actions
     /// that are no longer wanted or whose key changed, and points each wanted
     /// action's mapping at a source list that holds the keys. Marks the routing
     /// dirty when anything changed. Ported from truekeys' KEYBIND block.
-    pub fn apply(&mut self, base: usize, want: &BTreeMap<usize, (u16, u16)>) {
+    pub fn apply(&mut self, base: usize, want: &BTreeMap<usize, (u16, u16, u8)>) {
         unsafe {
             self.apply_unsafe(base, want);
         }
     }
 
-    unsafe fn apply_unsafe(&mut self, base: usize, want: &BTreeMap<usize, (u16, u16)>) {
+    unsafe fn apply_unsafe(&mut self, base: usize, want: &BTreeMap<usize, (u16, u16, u8)>) {
         if base == 0 {
             return;
         }
@@ -222,7 +222,7 @@ impl Native {
         let stale: Vec<usize> = self
             .keybound
             .iter()
-            .filter(|(id, b)| want.get(id) != Some(&b.0))
+            .filter(|(id, b)| want.get(id).map(|&(k, s, _)| (k, s)) != Some(b.0))
             .map(|(id, _)| *id)
             .collect();
         for id in stale {
@@ -242,7 +242,7 @@ impl Native {
         let rebind_pending = ((base + MAPPER as usize + 0x2788) as *const u8).read_volatile() != 0;
         let mut unpapped = 0usize;
         if !rebind_pending {
-            for (&id, &(key, second)) in want {
+            for (&id, &(key, second, _)) in want {
                 let maps = mappings(base, id);
                 if maps.is_empty() {
                     unpapped += 1;

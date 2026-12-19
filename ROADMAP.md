@@ -61,15 +61,23 @@ push one at a time. Update this file when an item is done or changes.
       and the extra actions of each on-foot pad button falsekeys targets).
       Then truekeys' hidden LB mappings (the `srclookup` walk hook, WHEELMAP):
       the weapon wheel now stays open while Tab is held. Also truekeys'
-      `[native]` menu, map, shop and wheel-page actions (NATIVE_KEYS now 224:
-      W/S/A/D stick nav, arrows, Space accept, LCtrl back, Esc, Q/E tabs,
-      Y, PageUp/PageDown, C, V, M, R, F13, Delete and the wheel keys).
-      Tested: jump, punch swing, look behind, phone, map, rest, door; pause
-      menu navigation, accept, back, tabs, Photo Studio and Settings (arrows,
-      sliders); map tabs, 2D/3D view, blip focus, set destination, add marker;
-      wheel held open and closing on release; row 1 for 20+ actions. Open: the
-      radar / phone hold, focus combo, radio menu and keypad hidden mappings
-      of `srclookup` (only LB is watched); MELEE_ATTACK (F23), ACCURATE_AIM,
-      TOGGLE_HOLSTER and NEXT_CAMERA still need a check; a real shop was not
-      visited. See `MEMORY.md`, native key path for interactions, on-foot
-      native keys, weapon wheel hold and menu / map / shop native keys.
+      `[native]` menu, map, shop and wheel-page actions (224 in all, split
+      into NATIVE_FOOT_KEYS, NATIVE_MENU_KEYS and NATIVE_WHEEL_KEYS with a
+      context per action: foot keys in gameplay, menu keys in menus and while
+      the phone HUD is visible, wheel keys while the weapon wheel is held,
+      pause in every state; `wheel_stats` follows truekeys and targets only
+      HUD_QUICK_SELECT_TOGGLE_STATS, so Shift no longer looks behind; the X
+      aim layer switches shoulders only while aiming). Tested: jump, punch
+      swing, look behind, phone, map, rest, door; pause menu navigation,
+      accept, back, tabs, Photo Studio and Settings (arrows, sliders); map
+      tabs, 2D/3D view, blip focus, set destination, add marker; wheel held
+      open and closing on release; Shift hold keeps the camera forward; Enter,
+      Backspace, Middle Click and wheel up/down push no gameplay keys on foot;
+      phone open (N) and close (Left Ctrl) still work with the menu keys.
+      Open: the radar / phone hold, focus combo, radio menu and keypad hidden
+      mappings of `srclookup` (only LB is watched); MELEE_ATTACK (F23),
+      ACCURATE_AIM, TOGGLE_HOLSTER and NEXT_CAMERA still need a check; a real
+      shop was not visited; phone list navigation was not seen to move. See
+      `MEMORY.md`, native key path for interactions, on-foot native keys,
+      weapon wheel hold and menu / map / shop native keys, state-gated native
+      keys.

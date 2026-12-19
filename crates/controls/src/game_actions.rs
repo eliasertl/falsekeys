@@ -696,11 +696,10 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("HUD_QUICK_SELECT_DROP_TARGET", 1.0),
             ("HUD_QUICK_SELECT_DROP_TARGET_LOOT", 1.0),
         ],
-        "wheel_stats" => &[
-            ("HUD_QUICK_SELECT_TOGGLE_STATS", 1.0),
-            ("HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE", 1.0),
-            ("HUD_QUICK_SELECT_TOGGLE_STATS_ALT", 1.0),
-        ],
+        // truekeys [wheel] LShift = HUD_QUICK_SELECT_TOGGLE_STATS only; the
+        // audio play/pause and stats-alt actions are on C ([wheel] C), which
+        // falsekeys already presses through look_behind / map_recenter (0x43).
+        "wheel_stats" => &[("HUD_QUICK_SELECT_TOGGLE_STATS", 1.0)],
         "wheel_tray_left" => &[("HUD_QUICK_SELECT_TRAY_LEFT", 1.0)],
         "wheel_tray_right" => &[("HUD_QUICK_SELECT_TRAY_RIGHT", 1.0)],
         "wheel_up" => &[

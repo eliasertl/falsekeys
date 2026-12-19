@@ -511,7 +511,98 @@ tested piece of work.
     phone hold, focus combo L3+R3, radio menu, keypad) stay unported; only LB
     is watched and rebound.
 
+## State-gated native keys, Shift fix and aim layer (2026-12-19)
+
+- Bug: holding Left Shift turned the camera around. falsekeys' `wheel_stats`
+  row (default Left Shift) targeted three game actions, because truekeys'
+  `[wheel]` block has both `LShift = HUD_QUICK_SELECT_TOGGLE_STATS` and
+  `C = HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE HUD_QUICK_SELECT_TOGGLE_STATS_ALT`.
+  The two C actions (native key 0x43 = C = LOOK_BEHIND) were merged into
+  `wheel_stats`, so every Shift hold pushed C natively and the camera looked
+  behind.
+- Other duplicate effects came from the flat profile: native keys were pushed
+  in every state. Enter jumped (menu_accept -> Space 0x20), Backspace and Right
+  Click crouched (menu_back -> LCtrl 0xA2), Middle Click reloaded (map_marker
+  -> R 0x52), Wheel Up scoped (menu_scroll_up -> Up 0x26), Wheel Down dropped
+  the weapon (menu_scroll_down -> Down 0x28).
+- Fix in `crates/controls/src/game_actions.rs`: `wheel_stats` targets only
+  `HUD_QUICK_SELECT_TOGGLE_STATS`; the C key still presses the other two via
+  `look_behind` / `map_recenter` (0x43).
+- Fix in `crates/runtime/src/input.rs`: `NATIVE_KEYS` (224) is split into
+  `NATIVE_FOOT_KEYS` (102), `NATIVE_MENU_KEYS` and `NATIVE_WHEEL_KEYS`; each
+  native action stores a context (FOOT / MENU / WHEEL). `native_allowed` gates
+  the pushes: FOOT in gameplay, MENU while the game is in a menu (the player
+  no longer holds the gameplay pad: `LOCAL_PLAYER` 0x0AB5_6E38 +
+  `GAMEPLAY_PAD_OF_PED` 0x0507_18B0, compared with `PAD_ONE`), WHEEL while the
+  `weapon_wheel` binding is down. `FRONTEND_PAUSE` and `FEED_MESSAGE_START`
+  (CTX_ANY) work in every state. Logs `input: state menu` / `input: state
+  gameplay` on change.
+- Phone: the phone opens on foot while the player keeps the gameplay pad, so
+  its menu keys would be gated out. Ported truekeys' `phone_hud.rs` visible
+  check (`HUD_MANAGER` 0x0999_ABD8, cellphone component 0xC44A_10D7,
+  `STANDARD_STATE` 0x04DF_8430) with `game::readable` guards; while it is
+  visible the MENU context is allowed beside gameplay. Logs `input: phone
+  open` / `input: phone closed`.
+- Aim layer: `SWITCH_SHOULDER` has `CTX_AIM` and `TOGGLE_HOLSTER` has
+  `CTX_NO_AIM`; aiming is true while the binding with action id `aim` is
+  down. X now switches the shoulder only while aiming (truekeys' `[aim]` X)
+  and holsters otherwise (truekeys' `[foot]` tap:Tab); the Keybinds row label
+  is now "Switch Shoulder (Aim)" (`actions.rs` and `lua/falsekeys.luau`).
+- `native.rs::apply` takes the 3-tuple `(key, second, ctx)`; `CompiledBinding`
+  keeps `action_id` for the wheel and aim checks. Unit tests: 40 controls, 6
+  runtime (`native_keys_belong_to_one_context`,
+  `native_keys_follow_the_game_state`).
+- Tested in the real game (two runs: pid 7096 and pid 7812, final build pid
+  7812):
+  - Before the fix: holding Left Shift turned the camera 180 degrees (player
+    seen from the front). After the fix in both runs: the view stays the same
+    while Shift is held (day-time Shores screenshots `.local/r2_pre.jpg` /
+    `.local/r2_shift.jpg`); row read during the hold: `SPRINT row0=1`,
+    `LOOK_BEHIND row0=0`, `HUD_QUICK_SELECT_TOGGLE_STATS` 0.
+  - Row reads during holds on foot: Enter -> `JUMP 0`, `FRONTEND_ACCEPT 0`,
+    `GAME_MENU_ACCEPT 0`; Backspace -> `DUCK 0`, `CONTEXT_ACTION 0`,
+    `FRONTEND_CANCEL 0`, `DYNAMIC_REST_SCENARIO 1` (rest still works);
+    Wheel Down -> `DROP_WEAPON 0`, `FRONTEND_DOWN 0`, `AUDIO_DOWN 0`; Wheel
+    Up -> `PHONE_RESPOND 0`, `TOGGLE_WEAPON_SCOPE 0`, `FRONTEND_UP 0`,
+    `TOGGLE_FLASHLIGHT 0`; Middle Click -> `LOOK_BEHIND 1`, `RELOAD 0`,
+    `FRONTEND_X 0`; C -> `LOOK_BEHIND 1`.
+  - Menus: Esc opened the pause menu (`input: state menu`), S moved the
+    selection to Game, Enter opened the Game submenu (Save Game selected), Esc
+    closed it back to gameplay (`input: state gameplay`). M opened the map, E
+    switched MAP -> BRIEF and back, Left Ctrl closed the map. (Left Ctrl and
+    Backspace did not close the pause root; Esc does. Map back works.)
+  - Phone: N opened it (`input: phone open`, photo of the phone UI), Left Ctrl
+    closed it (`input: phone closed`); phone opened/closed again in the second
+    run. At the start of the second run the phone HUD was visible for about a
+    minute (`input: phone open` right after gameplay, closed when Enter /
+    Backspace were pressed the first time).
+  - Wheel: Tab hold kept the wheel open with and without Shift held; releasing
+    Tab closed it.
+  - Aim layer: X alone -> `SWITCH_SHOULDER row0=0` (was 1 before); Right Click
+    + X -> `SWITCH_SHOULDER row0=1`, `AIM row0=1`.
+  - Log has `input: native keys for 224 action(s)`, the state/phone
+    transition lines and no errors or panics.
+  - Not tested: a real shop or in-car shop (not visited), whether X switches
+    shoulder with a firearm drawn while aiming (row 1 seen; no weapon in hand
+    in this save), TOGGLE_HOLSTER with a weapon drawn, and phone list
+    navigation (no visible selection highlight in the phone screenshot).
+
 ## Test log
+
+### 2026-12-19: Shift camera fix, state-gated native keys, aim layer
+
+- Built release, 40 controls + 6 runtime tests pass; installed DLL and script;
+  restarted VODKA 0.8.1; game pid 7096 (first build) and 7812 (final build).
+- First build (pid 7096): before fix Shift turned the camera to the player's
+  face; with the fix Shift held keeps the same view, `SPRINT row0=1`,
+  `LOOK_BEHIND row0=0`; Enter/Backspace/Wheel/Middle Click row reads show no
+  leaked actions (details in the section above). Pause, map, phone (N,
+  Left Ctrl), wheel (Tab, Tab+Shift) worked; state/phone logs correct.
+- Final build (pid 7812): aim layer added. X alone `SWITCH_SHOULDER row0=0`,
+  Right Click + X `SWITCH_SHOULDER row0=1`; Shift hold screenshots
+  `.local/r2_pre.jpg` / `.local/r2_shift.jpg` show the same view;
+  Enter/Backspace after phone closed: `JUMP 0`, `DUCK 0`; N / Left Ctrl phone
+  open/closed logs; no errors in `falsekeys.log`.
 
 ### 2026-12-19: multiple keys per action
 

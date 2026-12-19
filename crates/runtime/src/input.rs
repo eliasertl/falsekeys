@@ -42,7 +42,7 @@ const WHEEL_GAP_MS: u64 = 130;
 /// spare keys (F17 to F24). falsekeys queues the key edges in the game's own
 /// input queue, so no physical key has to carry them. TOGGLE_HOLSTER is on its
 /// own spare key (F24) because falsekeys' holster key is not the wheel key.
-const NATIVE_KEYS: &[(&str, u16, u16)] = &[
+const NATIVE_FOOT_KEYS: &[(&str, u16, u16)] = &[
     // Space: jump
     ("JUMP", 0x20, 0),
     ("DIVE_ASCEND", 0x20, 0),
@@ -172,6 +172,12 @@ const NATIVE_KEYS: &[(&str, u16, u16)] = &[
     ("SCRIPT_PAD_DOWN", 0x28, 0),
     // Focus mode: Caps Lock and F14 held together (the pad's L3 + R3)
     ("SPECIAL_ABILITY", 0x14, 0x7D),
+];
+
+/// Native menu actions: only while a menu, the map, a shop or the phone has the
+/// player's pad (truekeys' `[native]` menu block); FRONTEND_PAUSE and
+/// FEED_MESSAGE_START work in every state.
+const NATIVE_MENU_KEYS: &[(&str, u16, u16)] = &[
     // --- Menus, map and shop: truekeys' [native] menu block (the manual lines
     // and the generated [menu] lines), one key per action as there.
     // W / S / A / D: the menu's left stick
@@ -277,6 +283,10 @@ const NATIVE_KEYS: &[(&str, u16, u16)] = &[
     ("GAME_MENU_SELECT", 0x4D, 0),
     ("MAP_MENU_SELECT", 0x4D, 0),
     ("FEED_INTERACT", 0x4D, 0),
+];
+
+/// Native weapon wheel actions: only while the wheel is held open.
+const NATIVE_WHEEL_KEYS: &[(&str, u16, u16)] = &[
     // --- Weapon wheel page: truekeys' generated [wheel] lines
     ("RADIAL_MENU_SLOT_NAV_NEXT", 0x45, 0),
     ("HUD_QUICK_SELECT_AUDIO_TRACK_SKIP", 0x45, 0),
@@ -306,6 +316,130 @@ const NATIVE_KEYS: &[(&str, u16, u16)] = &[
     ("HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE", 0x09, 0),
 ];
 
+// --- Game state: native actions belong to the state the game is in ---------
+
+/// Context bits of a native action: when the game reads its native key.
+const CTX_FOOT: u8 = 1;
+const CTX_MENU: u8 = 2;
+const CTX_WHEEL: u8 = 4;
+const CTX_ANY: u8 = CTX_FOOT | CTX_MENU | CTX_WHEEL;
+/// Aim layer (truekeys' [aim] section): SWITCH_SHOULDER only applies while
+/// the aim key is held; TOGGLE_HOLSTER does not apply while it is held.
+const CTX_AIM: u8 = 8;
+const CTX_NO_AIM: u8 = 16;
+
+/// Whether a native action of context `ctx` belongs to the current game state.
+/// The foot keys are the gameplay keys (on foot and in vehicles); the menu keys
+/// apply while the game holds the player's gameplay pad (menus, map, shops) or
+/// the phone is open; the wheel keys apply while the wheel is held open. The
+/// pause and feed-message keys work in every state, as truekeys' do.
+fn native_allowed(ctx: u8, in_menu: bool, phone_on: bool, wheel_open: bool, aiming: bool) -> bool {
+    if in_menu {
+        return ctx & CTX_MENU != 0;
+    }
+    let aim_ok = if aiming {
+        ctx & CTX_NO_AIM == 0
+    } else {
+        ctx & CTX_AIM == 0
+    };
+    let overlay = if phone_on { CTX_MENU } else { 0 } | if wheel_open { CTX_WHEEL } else { 0 };
+    aim_ok && ctx & (CTX_FOOT | overlay) != 0
+}
+
+/// The local player pointer and the game's "gameplay pad of ped" lookup
+/// (truekeys' state check): when the player no longer holds the gameplay pad,
+/// a menu, the map, a shop, a cutscene or the loading screen has it.
+const LOCAL_PLAYER: usize = 0x0AB5_6E38;
+const GAMEPLAY_PAD_OF_PED: usize = 0x0507_18B0;
+
+/// Whether the game is in a menu: the player does not hold the gameplay pad.
+fn in_menu(base: usize) -> bool {
+    unsafe {
+        if !game::readable(base + LOCAL_PLAYER, 8) {
+            return true;
+        }
+        let player = ((base + LOCAL_PLAYER) as *const *const u8).read_unaligned();
+        if player.is_null() {
+            return true;
+        }
+        let gameplay_pad: unsafe extern "system" fn(*const u8, u8) -> *const u8 =
+            core::mem::transmute(base + GAMEPLAY_PAD_OF_PED);
+        gameplay_pad(player, 1) as usize != base + hooks::PAD_ONE
+    }
+}
+
+/// The cellphone HUD visibility (truekeys phone_hud.rs on the supported
+/// build): the phone opens on foot or in a vehicle while the player keeps the
+/// gameplay pad, so the menu keys must keep working while it is visible.
+const HUD_MANAGER: usize = 0x0999_ABD8;
+const CELLPHONE_COMPONENT: u32 = 0xC44A_10D7;
+const STANDARD_STATE: usize = 0x04DF_8430;
+
+fn phone_open(base: usize) -> bool {
+    fn ptr(at: usize) -> bool {
+        at >= 0x1_0000 && (at as u64 >> 47) == 0 && at % 4 == 0
+    }
+    fn r8(at: usize) -> Option<u8> {
+        game::readable(at, 1).then(|| unsafe { (at as *const u8).read_unaligned() })
+    }
+    fn r16(at: usize) -> Option<u16> {
+        game::readable(at, 2).then(|| unsafe { (at as *const u16).read_unaligned() })
+    }
+    fn r32(at: usize) -> Option<u32> {
+        game::readable(at, 4).then(|| unsafe { (at as *const u32).read_unaligned() })
+    }
+    fn r64(at: usize) -> Option<usize> {
+        game::readable(at, 8).then(|| unsafe { (at as *const u64).read_unaligned() as usize })
+    }
+    let Some(manager) = r64(base + HUD_MANAGER) else {
+        return false;
+    };
+    if !ptr(manager) {
+        return false;
+    }
+    let (Some(entries), Some(count)) = (r64(manager + 0x20), r16(manager + 0x28).map(usize::from))
+    else {
+        return false;
+    };
+    if !ptr(entries) || !(1..=4096).contains(&count) {
+        return false;
+    }
+    // The manager sorts its 16-byte entries by component hash.
+    let (mut first, mut end) = (0usize, count);
+    while first < end {
+        let middle = first + (end - first) / 2;
+        let entry = entries + middle * 16;
+        let Some(hash) = r32(entry) else {
+            return false;
+        };
+        if hash < CELLPHONE_COMPONENT {
+            first = middle + 1;
+        } else if hash > CELLPHONE_COMPONENT {
+            end = middle;
+        } else {
+            let Some(component) = r64(entry + 8) else {
+                return false;
+            };
+            if !ptr(component) {
+                return false;
+            }
+            let Some(vtable) = r64(component) else {
+                return false;
+            };
+            if !ptr(vtable) || r64(vtable + 0x28) != Some(base + STANDARD_STATE) {
+                return false;
+            }
+            let Some(flags) = r32(component + 0x34) else {
+                return false;
+            };
+            return r8(component + 0x3A) == Some(2)
+                && r16(component + 0x38) == Some(0)
+                && flags & 3 != 1;
+        }
+    }
+    false
+}
+
 /// Native actions whose prompts listen on the pad's Y button itself: while any
 /// of them is wanted, the pad-Y source (0x3004, pad device 1) is held in the
 /// game's input queue too.
@@ -320,13 +454,14 @@ const PAD_Y_ACTIONS: [&str; 6] = [
 
 struct CompiledBinding {
     code: u16,
+    action_id: &'static str,
     targets: Vec<(usize, f32)>,
 }
 
 struct InputState {
     hashes: Vec<u32>,
     bindings: Vec<CompiledBinding>,
-    native_want: BTreeMap<usize, (u16, u16)>,
+    native_want: BTreeMap<usize, (u16, u16, u8)>,
     /// The actions that watch the pad's Y button (the game's "Y OPEN" style
     /// prompts): while any of them is wanted, the pad's Y button is held in
     /// the input queue too.
@@ -337,6 +472,10 @@ struct InputState {
     wheel_queue: i32,
     wheel_until: [u64; 2],
     wheel_next: u64,
+    /// Whether the player's gameplay pad was away (menu, map, shop, loading).
+    in_menu: bool,
+    /// Whether the cellphone HUD was visible (its keys work beside gameplay).
+    phone_on: bool,
 }
 
 static STATE: Mutex<Option<InputState>> = Mutex::new(None);
@@ -439,14 +578,31 @@ fn start() -> Result<(), String> {
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
-    let mut native_want: BTreeMap<usize, (u16, u16)> = BTreeMap::new();
+    let mut native_want: BTreeMap<usize, (u16, u16, u8)> = BTreeMap::new();
     let mut native_missing = Vec::new();
-    for &(name, key, second) in NATIVE_KEYS {
-        match resolve_name(&hashes, name) {
-            Some(id) => {
-                native_want.insert(id, (key, if second == 0 { key } else { second }));
+    let tables: [(&[(&str, u16, u16)], u8); 3] = [
+        (NATIVE_FOOT_KEYS, CTX_FOOT),
+        (NATIVE_MENU_KEYS, CTX_MENU),
+        (NATIVE_WHEEL_KEYS, CTX_WHEEL),
+    ];
+    for &(table, ctx) in &tables {
+        for &(name, key, second) in table {
+            match resolve_name(&hashes, name) {
+                Some(id) => {
+                    // Pause and feed messages work in gameplay too (truekeys
+                    // has them on Esc in every state). The aim layer keeps
+                    // truekeys' X: switch shoulder while aiming, holster
+                    // otherwise.
+                    let ctx = match name {
+                        "FRONTEND_PAUSE" | "FEED_MESSAGE_START" => CTX_ANY,
+                        "SWITCH_SHOULDER" => ctx | CTX_AIM,
+                        "TOGGLE_HOLSTER" => ctx | CTX_NO_AIM,
+                        _ => ctx,
+                    };
+                    native_want.insert(id, (key, if second == 0 { key } else { second }, ctx));
+                }
+                None => native_missing.push(name),
             }
-            None => native_missing.push(name),
         }
     }
     log::line(&format!(
@@ -474,6 +630,8 @@ fn start() -> Result<(), String> {
         wheel_queue: 0,
         wheel_until: [0; 2],
         wheel_next: 0,
+        in_menu: false,
+        phone_on: false,
     };
     recompile(&mut state, &settings);
     if let Ok(mut guard) = STATE.lock() {
@@ -524,6 +682,7 @@ fn compile_bindings(
         if !targets.is_empty() {
             out.push(CompiledBinding {
                 code: binding.code,
+                action_id: binding.action_id,
                 targets,
             });
         }
@@ -692,11 +851,33 @@ fn tick() {
         state.wheel_queue -= state.wheel_queue.signum();
     }
 
+    // The state the game is in decides which native keys are pushed: a key of
+    // another state would leak into gameplay (Shift's stats key pressed C and
+    // looked behind, Enter jumped, Backspace crouched).
+    let menu = in_menu(base);
+    if menu != state.in_menu {
+        state.in_menu = menu;
+        log::line(if menu { "input: state menu" } else { "input: state gameplay" });
+    }
+    let phone = if menu { false } else { phone_open(base) };
+    if phone != state.phone_on {
+        state.phone_on = phone;
+        log::line(if phone { "input: phone open" } else { "input: phone closed" });
+    }
+
     let table = read_game_keyboard(base);
     let focused = focus.is_some();
     let mut values: BTreeMap<usize, f32> = BTreeMap::new();
+    let mut wheel_open = false;
+    let mut aiming = false;
     for binding in &state.bindings {
         if key_down(binding.code, &table, focused, now, state.wheel_until) {
+            if binding.action_id == "weapon_wheel" {
+                wheel_open = true;
+            }
+            if binding.action_id == "aim" {
+                aiming = true;
+            }
             for &(id, value) in &binding.targets {
                 *values.entry(id).or_insert(0.0) += value;
             }
@@ -709,8 +890,10 @@ fn tick() {
     // row copy must not answer for them, or the game skips their update.
     let mut held_native: Vec<u16> = Vec::new();
     let mut pad_y = false;
-    for (&id, &(key, second)) in &state.native_want {
-        if values.get(&id).copied().unwrap_or(0.0).abs() > 0.0 {
+    for (&id, &(key, second, ctx)) in &state.native_want {
+        if values.get(&id).copied().unwrap_or(0.0).abs() > 0.0
+            && native_allowed(ctx, state.in_menu, state.phone_on, wheel_open, aiming)
+        {
             for k in [key, second] {
                 if !held_native.contains(&k) {
                     held_native.push(k);
@@ -809,5 +992,53 @@ mod tests {
         assert_eq!(resolve_name(&hashes, "ATTACK"), Some(0x33));
         assert_eq!(resolve_name(&hashes, "ID_FFF"), None);
         assert_eq!(resolve_name(&hashes, "MISSING"), None);
+    }
+
+    #[test]
+    fn native_keys_belong_to_one_context() {
+        let tables: [(&[(&str, u16, u16)], u8); 3] = [
+            (NATIVE_FOOT_KEYS, CTX_FOOT),
+            (NATIVE_MENU_KEYS, CTX_MENU),
+            (NATIVE_WHEEL_KEYS, CTX_WHEEL),
+        ];
+        let mut seen = BTreeSet::new();
+        for (table, _) in tables {
+            for &(name, _, _) in table {
+                assert!(seen.insert(name), "{name} is in two native tables");
+            }
+        }
+        assert!(NATIVE_FOOT_KEYS.iter().any(|&(name, _, _)| name == "LOOK_BEHIND"));
+        assert!(!NATIVE_FOOT_KEYS
+            .iter()
+            .any(|&(name, _, _)| name == "HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE"));
+        assert!(NATIVE_WHEEL_KEYS
+            .iter()
+            .any(|&(name, _, _)| name == "HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE"));
+    }
+
+    #[test]
+    fn native_keys_follow_the_game_state() {
+        // On foot and in vehicles only the gameplay keys apply.
+        assert!(native_allowed(CTX_FOOT, false, false, false, false));
+        assert!(!native_allowed(CTX_MENU, false, false, false, false));
+        assert!(!native_allowed(CTX_WHEEL, false, false, false, false));
+        // In menus only the menu keys apply; pause works in every state.
+        assert!(native_allowed(CTX_MENU, true, false, false, false));
+        assert!(native_allowed(CTX_ANY, true, false, false, false));
+        assert!(!native_allowed(CTX_FOOT, true, false, false, false));
+        assert!(!native_allowed(CTX_WHEEL, true, false, false, false));
+        // While the wheel is held open, its keys and the gameplay keys apply.
+        assert!(native_allowed(CTX_WHEEL, false, false, true, false));
+        assert!(native_allowed(CTX_FOOT, false, false, true, false));
+        assert!(!native_allowed(CTX_MENU, false, false, true, false));
+        // An open phone lets the menu keys through beside gameplay.
+        assert!(native_allowed(CTX_MENU, false, true, false, false));
+        assert!(native_allowed(CTX_FOOT, false, true, false, false));
+        assert!(!native_allowed(CTX_WHEEL, false, true, false, false));
+        // The aim layer: switch shoulder only while aiming, no holster then.
+        assert!(!native_allowed(CTX_FOOT | CTX_AIM, false, false, false, false));
+        assert!(native_allowed(CTX_FOOT | CTX_AIM, false, false, false, true));
+        assert!(native_allowed(CTX_FOOT | CTX_NO_AIM, false, false, false, false));
+        assert!(!native_allowed(CTX_FOOT | CTX_NO_AIM, false, false, false, true));
     }
 }
