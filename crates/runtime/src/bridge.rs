@@ -358,7 +358,22 @@ fn load_settings(data_dir: &Path) -> Settings {
     let path = data_dir.join("keybinds.json");
     match fs::read_to_string(&path) {
         Ok(text) => match Settings::from_json(&text) {
-            Ok(settings) => settings,
+            Ok(mut settings) => {
+                let added = settings.add_missing_defaults();
+                if added > 0 {
+                    match data::write_atomic(&path, &settings.to_json_pretty()) {
+                        Ok(()) => log::line(&format!(
+                            "settings: added default keys for {added} new action(s) in {}",
+                            path.display()
+                        )),
+                        Err(err) => log::line(&format!(
+                            "settings: could not save default keys for {added} new action(s) in {} ({err})",
+                            path.display()
+                        )),
+                    }
+                }
+                settings
+            }
             Err(err) => {
                 log::line(&format!(
                     "settings: {} is invalid ({}); using defaults in memory, file left unchanged",

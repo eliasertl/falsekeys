@@ -207,6 +207,24 @@ impl Settings {
         Ok(Settings { version: SCHEMA_VERSION, active_profile, profiles })
     }
 
+    /// Adds the default keys of actions that are not in a profile yet, for
+    /// settings files written before a new action was added. Existing action
+    /// entries (including cleared ones) are kept. Returns how many entries
+    /// were added.
+    pub fn add_missing_defaults(&mut self) -> usize {
+        let mut added = 0;
+        for profile in self.profiles.values_mut() {
+            for action in ACTIONS {
+                if !profile.contains_key(action.id) {
+                    let keys: Vec<String> = action.default_keys.iter().map(|k| k.to_string()).collect();
+                    profile.insert(action.id.to_string(), keys);
+                    added += 1;
+                }
+            }
+        }
+        added
+    }
+
     /// Writes the settings in the documented, readable shape.
     pub fn to_json_pretty(&self) -> String {
         let mut out = String::new();
@@ -291,6 +309,23 @@ mod tests {
         let field = settings.bindings_field();
         assert!(!field.contains(";jump=") && !field.starts_with("jump="), "field: {field}");
         assert!(field.ends_with("my_extra=J"), "field: {field}");
+    }
+
+    #[test]
+    fn adds_defaults_for_missing_actions_only() {
+        let mut settings = Settings::from_json(
+            r#"{"version":1,"activeProfile":"Profile 1","profiles":{"Profile 1":{"move_left":[]}}}"#,
+        )
+        .expect("must parse");
+        let before = settings.profiles["Profile 1"].len();
+        let added = settings.add_missing_defaults();
+        assert_eq!(added, ACTIONS.len() - before);
+        assert_eq!(settings.profiles["Profile 1"]["move_left"], Vec::<String>::new());
+        assert_eq!(
+            settings.profiles["Profile 1"]["open_keybinds"],
+            vec!["F12".to_string()]
+        );
+        assert_eq!(settings.add_missing_defaults(), 0);
     }
 
     #[test]

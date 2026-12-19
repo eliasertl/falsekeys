@@ -4,7 +4,7 @@
 //! The DLL resolves the names to the game's action table and reads the keys
 //! once per game frame (see `game_actions` for the action mapping).
 
-use crate::actions::ACTIONS;
+use crate::actions::{self, ACTIONS};
 use crate::game_actions;
 use crate::keymap;
 use crate::settings::Settings;
@@ -29,6 +29,10 @@ pub fn compile(settings: &Settings) -> (Vec<KeyBinding>, Vec<String>) {
         return (out, notes);
     };
     for action in ACTIONS {
+        // The Settings shortcut opens the Keybinds page; it is not a game action.
+        if action.id == actions::OPEN_KEYBINDS_ID {
+            continue;
+        }
         let Some(keys) = profile.get(action.id) else {
             continue;
         };
@@ -88,6 +92,7 @@ mod tests {
         assert!(attack.targets.iter().any(|&(n, _)| n == "ATTACK"));
         let wheel = find("weapon_next");
         assert_eq!(wheel.code, keymap::WHEEL_DOWN);
+        assert!(!bindings.iter().any(|b| b.action_id == actions::OPEN_KEYBINDS_ID));
     }
 
     #[test]

@@ -192,7 +192,12 @@ pub const ACTIONS: &[Action] = &[
     Action { id: "lockpick_right_stick_click", label: "Right Stick Click", default_keys: &["C"] },
     Action { id: "lockpick_abort", label: "Abort", default_keys: &["X"] },
     Action { id: "lockpick_trigger", label: "Snap Gun Trigger", default_keys: &["Left Click"] },
+    // Settings
+    Action { id: "open_keybinds", label: "Open Keybinds Menu", default_keys: &["F12"] },
 ];
+
+/// Action id of the Settings shortcut that opens the Keybinds page.
+pub const OPEN_KEYBINDS_ID: &str = "open_keybinds";
 
 /// Looks up an action by its id.
 pub fn by_id(id: &str) -> Option<&'static Action> {
