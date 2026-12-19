@@ -313,6 +313,58 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
   falsekeys-runtime` 4 passed, release build OK.
 
+## Native key path attempt (2026-12-19, reverted)
+
+- Goal (truekeys' native key path): attach the game's keyboard device to the
+  player's mapper, give each action its own key source list with the key as
+  source, and drop VODKA's stand-in pad so E opens the balcony door. The
+  implementation was tried, did not open the door, and was reverted
+  (`55e19f6`). The findings below are the starting points for a new attempt.
+- What works: the row pipeline sends every action value the game reads
+  through the hooked readers, and walking (D) moves the player. The game's
+  keyboard device is `0x09AB1BC0` (vtable `0x065F2100`), attached with
+  `0x041C9310(0x054579F0(device))`; the routing is rebuilt after
+  `0x01BA5250(mapper 0x0AB77B90)`. A mapping's source list sits at
+  `mapping+0x10`: `{u32, u32 count at +4, entries ptr at +8}`, 12-byte entries
+  `{source, 0xF000, third}`; keyboard sources are the VK code (category 0,
+  e.g. E = `0x45`), controller Y = `0x300b`. Listeners (prompts) are filed by
+  source; byte `0x0AB7B151` makes the game file them again while the routing
+  is rebuilt. A full rebind is pending while `mapper+0x2788` is set.
+- Keyboard input: the device's poll `0x05457890` compares the two keyboard
+  state buffers (`0x09AB17E8` and `+0x100`, current index at `0x09AB1AE8`)
+  for keys 0..0xFE and, only when they differ, calls
+  `0x043A1890(device, key, down)` with `down = table[cur][key] != 0`. VODKA
+  writes both buffers with the same value (also with its keyboard mode off),
+  so the poll never sees a change. `0x043A1890` sends
+  `{packed = key<<8 | dev, flags 7/11, zero, value 1/0}` to the mapper's
+  handler `0x041C94D0(mapper, ev)`, which queues it in a ring at
+  `mapper+0x26b0` (count `+0x26b8`, capacity `+0x26ba`, entries `+0x26d0`).
+  Writing one keyboard state buffer so the buffers differ (or calling
+  `0x043A1890` from a remote thread) delivered the key: the player left the
+  lean pose. Calling `0x043A1890(device, 0x45, 1)` made the CONTEXT action's
+  real row value (`state+8` rows, value at `+0x4`, previous at `+0xC`) go
+  1.0 and `down = 0` returned it to 0.
+- Not solved: calling `0x43A1890` from the per-frame step (after the game's
+  input update) set CONTEXT to 1 for one frame, then it fell back to 0 while
+  the key was still held; sending down every frame left it 0; also calling
+  the game's per-action input entry `0x041CBF80` (truekeys' NATIVE block)
+  kept CONTEXT at 0 and was disabled. The balcony door's prompt (`Y OPEN`)
+  was only visible while the host pad fed Y; after the lists were changed it
+  did not show except once, right after a poll-dispatched key event at the
+  rail with the camera on the door. Mouse movement turned the camera once.
+- Crash found and fixed: `game::image_size` read a cached base after VODKA
+  unmapped it (crash `falsekeys.dll+0x145f8`, read at base+0x3c). `game.rs`
+  now checks memory with `readable()` (VirtualQuery) before every header
+  read, `find_and_store` re-verifies the base and its action table
+  (`verified`) and searches again when the image moved.
+- Scratch tools in `.local/`: `dis.sh` / `pe.py` (disassemble exe RVAs),
+  `kbwatch.py` / `kbfast.py` (keyboard buffers), `ringwatch.py`,
+  `keywatch.py`, `watchctx.py`, `callkey.py` (call a game function from a
+  remote thread), `holdkey.py`, `sw.py`, `small.py`, `dump.ps1`. truekeys
+  source in `.local/truekeys/` (KEYBIND block `crates/controls/src/lib.rs`
+  ~1301-1600, NATIVE block ~3140-3205, `native_host.rs`,
+  `docs/research/native-input-notes.md`).
+
 ## Test log
 
 ### 2026-12-19: multiple keys per action

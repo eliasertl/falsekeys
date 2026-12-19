@@ -50,3 +50,7 @@ push one at a time. Update this file when an item is done or changes.
       a comment) and reports it in the log; the game reads it on next start.
 - [ ] 13. **Packaging and install** — simple install notes/script and
       releases.
+- [ ] 14. **Native key path for interactions** — attach the game's keyboard
+      device, give each action its own key source list and drop VODKA's pad so
+      E opens the balcony door; the first attempt was reverted, findings and
+      open questions are in `MEMORY.md`, native key path attempt.
