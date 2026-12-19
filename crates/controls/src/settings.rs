@@ -23,6 +23,17 @@ use std::collections::BTreeMap;
 use crate::actions::{self, ACTIONS};
 use crate::json::{quote, Json};
 
+/// Profile names must be non-empty and must not contain the bridge separators.
+fn validate_profile_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("profile name is empty".to_string());
+    }
+    if name.contains('|') || name.contains(';') {
+        return Err(format!("profile name '{name}' contains '|' or ';'"));
+    }
+    Ok(())
+}
+
 pub const SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_PROFILE: &str = "Profile 1";
 
@@ -72,18 +83,50 @@ impl Settings {
     /// Creates a new profile as a copy of the active profile and makes it the
     /// active one.
     pub fn create_profile(&mut self, name: &str) -> Result<(), String> {
-        if name.trim().is_empty() {
-            return Err("profile name is empty".to_string());
-        }
-        if name.contains('|') || name.contains(';') {
-            return Err(format!("profile name '{name}' contains '|' or ';'"));
-        }
+        validate_profile_name(name)?;
         if self.profiles.contains_key(name) {
             return Err(format!("profile '{name}' already exists"));
         }
         let active = self.profiles.get(&self.active_profile).cloned().unwrap_or_default();
         self.profiles.insert(name.to_string(), active);
         self.active_profile = name.to_string();
+        Ok(())
+    }
+
+    /// Deletes a profile. The last profile cannot be deleted. Deleting the
+    /// active profile makes the first remaining profile active.
+    pub fn delete_profile(&mut self, name: &str) -> Result<(), String> {
+        if !self.profiles.contains_key(name) {
+            return Err(format!("profile '{name}' does not exist"));
+        }
+        if self.profiles.len() <= 1 {
+            return Err("cannot delete the last profile".to_string());
+        }
+        self.profiles.remove(name);
+        if self.active_profile == name {
+            self.active_profile = self.profile_names().into_iter().next().unwrap_or_default();
+        }
+        Ok(())
+    }
+
+    /// Renames a profile and keeps its bindings. The active profile name
+    /// follows the rename.
+    pub fn rename_profile(&mut self, old: &str, new: &str) -> Result<(), String> {
+        if !self.profiles.contains_key(old) {
+            return Err(format!("profile '{old}' does not exist"));
+        }
+        validate_profile_name(new)?;
+        if old == new {
+            return Ok(());
+        }
+        if self.profiles.contains_key(new) {
+            return Err(format!("profile '{new}' already exists"));
+        }
+        let bindings = self.profiles.remove(old).unwrap_or_default();
+        self.profiles.insert(new.to_string(), bindings);
+        if self.active_profile == old {
+            self.active_profile = new.to_string();
+        }
         Ok(())
     }
 

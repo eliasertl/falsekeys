@@ -194,11 +194,12 @@ fn poll_commands(
                 }
             }
             ScreenCommand::Profile(command) => {
-                let kind = match command.action {
-                    rebind::ProfileAction::Switch => "switch",
-                    rebind::ProfileAction::New => "new",
+                let label = match command.action {
+                    rebind::ProfileAction::Switch => format!("profile switch to '{}'", command.name),
+                    rebind::ProfileAction::New => format!("profile new '{}'", command.name),
+                    rebind::ProfileAction::Delete => format!("profile delete '{}'", command.name),
+                    rebind::ProfileAction::Rename => format!("profile rename to '{}'", command.name),
                 };
-                let label = format!("profile {kind} to '{}'", command.name);
                 if apply_command(settings, settings_path, &label, command.seq, |s| {
                     rebind::apply_profile_command(s, &command)
                 }) {

@@ -186,7 +186,57 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 25 passed, `cargo test -p
   falsekeys-runtime` 2 passed, release build OK.
 
+## Profile delete and rename (2026-12-19)
+
+- `Settings::delete_profile(name)` removes a profile (the last one cannot be
+  deleted; deleting the active profile makes the first remaining profile
+  active). `Settings::rename_profile(old, new)` renames a profile and keeps
+  its bindings; the active profile name follows. Name checks (non-empty, no
+  `|` or `;`) are shared in `validate_profile_name`.
+- Bridge `profile` commands grow `seq|delete|Name` and `seq|rename|NewName`
+  (renames the active profile). `ProfileAction` has `Delete` and `Rename`.
+  Log lines: `settings: profile delete 'Profile 2' in 'Casual' ...`,
+  `settings: profile rename to 'Casual' in 'Casual' ...`,
+  `settings: profile new 'Profile 1' in 'Profile 1' ...`.
+- Settings tab: new `Profile Name` choice row (`UI.choice`) with premade
+  names `Casual`, `Street`, `Formal`, `Beach`, `Night Out`, `Sport`; if the
+  active name is not in the list it is shown first. Picking another name
+  sends a rename. `Delete Profile` row (badge `Delete`) appears only when
+  there is more than one profile; it deletes the active profile.
+- Tests: `cargo test -p falsekeys-controls` 26 passed, `cargo test -p
+  falsekeys-runtime` 2 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: profile delete and rename
+
+- Installed DLL + script, restarted the game from VODKA 0.8.1 launcher (game
+  pid 27160, then pid 3908 after the log wording change). `vise.log`
+  `falsekeys: Keybinds page registered`, no errors.
+- Settings tab with two profiles showed `Active Profile  Profile 1  1 / 2`,
+  `Profile Name  Profile 1  1 / 7`, `New Profile  Profile 3` and `Delete
+  Profile  Delete` (`del_settings2_small.jpg`).
+- Rename: Right arrow on `Profile Name` renamed Profile 1 to `Casual`; log
+  `settings: profile rename to 'Casual' in 'Casual' (from screen, seq 22)`,
+  `keybinds.json` `activeProfile: Casual` with `Casual` and `Profile 2`,
+  `status.json` `"profiles":"Casual|Profile 2"`; the page showed `Profile
+  Name  Casual  1 / 6` (`renamed2_small.jpg`).
+- Delete: switched to Profile 2 with Right on `Active Profile` (seq 23), then
+  Enter on `Delete Profile`: log `settings: profile delete 'Profile 2' in
+  'Casual' (from screen, seq 24)`, active fell back to `Casual`, `keybinds.json`
+  kept only `Casual`, `status.json` `"profiles":"Casual"`; the page showed
+  `Casual  1 / 1` and the `Delete Profile` row was gone (`deleted_small.jpg`).
+- Re-tested after the log wording change: `New Profile` (seq 25) and `Delete
+  Profile` (seq 26) logs read `profile new 'Profile 1'` and `profile delete
+  'Profile 1'`; back to one profile (`finalprof_small.jpg`). Backspace twice
+  closed the page to gameplay (`profiles_delete_final_small.jpg`).
+- Input notes: a 0.3 s held arrow key sometimes moved two rows in the page;
+  a 0.15 s hold (`py -3 .local/holdkey.py 0.15 down`) moved one row. After a
+  force-closed game the VODKA 0.8.1 launcher needs the crash banner closed and
+  Play pressed again before the game starts.
+- Not tested: switching with Right/Enter on `Active Profile` (Right was used
+  to switch in the game), rename back to a `Profile N` name, the Settings
+  rows with the plugin not running.
 
 ### 2026-12-19: profiles
 

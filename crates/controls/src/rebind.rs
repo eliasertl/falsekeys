@@ -98,8 +98,9 @@ pub fn parse_reset_command(text: &str) -> Result<Reset, String> {
     Ok(Reset { seq, actions })
 }
 
-/// A profile request from the Keybinds page: `seq|switch|Name` or
-/// `seq|new|Name`.
+/// A profile request from the Keybinds page: `seq|switch|Name`,
+/// `seq|new|Name`, `seq|delete|Name` or `seq|rename|NewName` (renames the
+/// active profile).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileCommand {
     pub seq: u64,
@@ -111,6 +112,8 @@ pub struct ProfileCommand {
 pub enum ProfileAction {
     Switch,
     New,
+    Delete,
+    Rename,
 }
 
 /// Parses the VISE storage file and returns its profile command, if any.
@@ -136,7 +139,7 @@ pub fn parse_profile_command(text: &str) -> Result<ProfileCommand, String> {
     let kind = parts.next().unwrap_or("").trim();
     let name = parts.next().unwrap_or("").trim();
     if seq_text.is_empty() || kind.is_empty() || name.is_empty() {
-        return Err(format!("profile command must be 'seq|switch|name' or 'seq|new|name', got '{text}'"));
+        return Err(format!("profile command must be 'seq|kind|name', got '{text}'"));
     }
     let seq: u64 = seq_text
         .parse()
@@ -144,6 +147,8 @@ pub fn parse_profile_command(text: &str) -> Result<ProfileCommand, String> {
     let action = match kind {
         "switch" => ProfileAction::Switch,
         "new" => ProfileAction::New,
+        "delete" => ProfileAction::Delete,
+        "rename" => ProfileAction::Rename,
         other => return Err(format!("unknown profile command '{other}'")),
     };
     Ok(ProfileCommand { seq, action, name: name.to_string() })
@@ -154,6 +159,11 @@ pub fn apply_profile_command(settings: &mut Settings, command: &ProfileCommand) 
     match command.action {
         ProfileAction::Switch => settings.switch_profile(&command.name),
         ProfileAction::New => settings.create_profile(&command.name),
+        ProfileAction::Delete => settings.delete_profile(&command.name),
+        ProfileAction::Rename => {
+            let old = settings.active_profile.clone();
+            settings.rename_profile(&old, &command.name)
+        }
     }
 }
 
@@ -361,6 +371,51 @@ mod tests {
             name: "Profile 2".to_string(),
         };
         assert!(apply_profile_command(&mut settings, &duplicate).is_err());
+        let text = settings.to_json_pretty();
+        let again = Settings::from_json(&text).expect("must round-trip");
+        assert_eq!(again, settings);
+    }
+
+    #[test]
+    fn renames_and_deletes_profiles() {
+        let mut settings = Settings::default();
+        let new_profile = ProfileCommand {
+            seq: 1,
+            action: ProfileAction::New,
+            name: "Profile 2".to_string(),
+        };
+        apply_profile_command(&mut settings, &new_profile).expect("new profile");
+        apply_rebind(&mut settings, "move_left", "J").expect("must apply");
+        let rename = ProfileCommand {
+            seq: 2,
+            action: ProfileAction::Rename,
+            name: "Street".to_string(),
+        };
+        apply_profile_command(&mut settings, &rename).expect("rename active");
+        assert_eq!(settings.active_profile, "Street");
+        assert_eq!(settings.profile_names(), vec!["Profile 1".to_string(), "Street".to_string()]);
+        assert_eq!(settings.profiles["Street"]["move_left"], vec!["J".to_string()]);
+        let duplicate = ProfileCommand {
+            seq: 3,
+            action: ProfileAction::Rename,
+            name: "Profile 1".to_string(),
+        };
+        assert!(apply_profile_command(&mut settings, &duplicate).is_err());
+        let delete_active = ProfileCommand {
+            seq: 4,
+            action: ProfileAction::Delete,
+            name: "Street".to_string(),
+        };
+        apply_profile_command(&mut settings, &delete_active).expect("delete active");
+        assert_eq!(settings.active_profile, "Profile 1");
+        assert_eq!(settings.profile_names(), vec!["Profile 1".to_string()]);
+        let delete_last = ProfileCommand {
+            seq: 5,
+            action: ProfileAction::Delete,
+            name: "Profile 1".to_string(),
+        };
+        assert!(apply_profile_command(&mut settings, &delete_last).is_err());
+        assert_eq!(settings.profiles.len(), 1);
         let text = settings.to_json_pretty();
         let again = Settings::from_json(&text).expect("must round-trip");
         assert_eq!(again, settings);

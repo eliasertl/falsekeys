@@ -232,6 +232,11 @@ table.sort(VK_ORDER)
 local VK_BACKSPACE = 8
 local VK_DELETE = 46
 
+-- Premade profile names offered by the Settings tab, like outfit names.
+local PREMADE_PROFILE_NAMES: { string } = {
+    "Casual", "Street", "Formal", "Beach", "Night Out", "Sport",
+}
+
 -- The action that is waiting for a key press, and the tab it is on.
 local pending: { id: string, label: string, phase: string }? = nil
 local ACTION_TAB: { [string]: number } = {}
@@ -565,9 +570,28 @@ local function build_rows(tabIndex: number): { any }
                     send_profile("switch", label)
                 end
             end))
+            local renameOptions: { string } = {}
+            for _, preset in PREMADE_PROFILE_NAMES do
+                table.insert(renameOptions, preset)
+            end
+            local renameIndex = table.find(renameOptions, profileName)
+            if renameIndex == nil then
+                table.insert(renameOptions, 1, profileName)
+                renameIndex = 1
+            end
+            table.insert(rows, UI.choice("Profile Name", renameOptions, renameIndex, function(label: string, _index: number)
+                if label ~= profileName then
+                    send_profile("rename", label)
+                end
+            end))
             table.insert(rows, UI.action("New Profile", function()
                 send_profile("new", next_profile_name())
             end, { badge = next_profile_name() }))
+            if #profileNames > 1 then
+                table.insert(rows, UI.action("Delete Profile", function()
+                    send_profile("delete", profileName)
+                end, { badge = "Delete" }))
+            end
         else
             table.insert(rows, UI.info("Profile", profile_line()))
         end

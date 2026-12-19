@@ -100,11 +100,17 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
   `Reset All to Defaults`.
 - Profiles: the status payload carries `profiles`, the names of all profiles
   joined by `|` (profile names must not contain `|` or `;`). The Settings tab
-  has an `Active Profile` choice row (left/right switches profile) and a
-  `New Profile` action that copies the active profile to the next free
-  `Profile N` name and switches to it. The page writes
-  `vise.storage.set("profile", "seq|switch|Name")` or `seq|new|Name` under
-  the storage key `profile`. The DLL applies it to the active profile only,
+  has an `Active Profile` choice row (left/right switches profile), a
+  `Profile Name` choice row that renames the active profile to one of the
+  premade names (`Casual`, `Street`, `Formal`, `Beach`, `Night Out`, `Sport`
+  in `lua/falsekeys.luau`; the current name is shown first when it is not a
+  premade name), a `New Profile` action that copies the active profile to the
+  next free `Profile N` name and switches to it, and a `Delete Profile`
+  action (only when more than one profile exists; deleting the active profile
+  switches to the first remaining one; the last profile cannot be deleted).
+  The page writes `vise.storage.set("profile", "seq|switch|Name")`,
+  `seq|new|Name`, `seq|delete|Name` or `seq|rename|NewName` (renames the
+  active profile) under the storage key `profile`. The DLL applies it to the active profile only,
   writes `keybinds.json`, reads it back, logs `settings: profile ...` and
   publishes the status at once. Rebinds and resets change the active profile
   only.
