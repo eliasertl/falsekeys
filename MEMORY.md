@@ -406,6 +406,54 @@ tested piece of work.
 - Not tested: F (`enter_vehicle`) at a car door, other Y prompts (vehicles,
   ATM, shops), CONTEXT/CONTEXT_Y-only interactions, `LOOT` (no mapping).
 
+## On-foot native keys (2026-12-19)
+
+- `NATIVE_KEYS` in `crates/runtime/src/input.rs` holds 102 actions with
+  truekeys' own key codes: its `[native]` on-foot keys (Space 0x20, LCtrl 0xA2,
+  Backspace 0x08, LShift 0xA0, F 0x46, Q 0x51, R 0x52, Tab 0x09, G 0x47,
+  T 0x54, B 0x42, N 0x4E, Z 0x5A, C 0x43, M 0x4D, Mouse1 0x01, Mouse2 0x02),
+  the spare keys F16 to F23 (0x7F to 0x86) and the extra actions of each
+  on-foot pad button that falsekeys targets (truekeys' generated "foot"
+  lines). Two-key combos are supported: SPECIAL_ABILITY is Caps Lock 0x14 with
+  F14 0x7D (the pad's L3 + R3; first list entry key 1, rest key 2, as
+  truekeys' combo rule). TOGGLE_HOLSTER is on its own spare key F24 0x87
+  because falsekeys' holster key is not the wheel key. DYNAMIC_SCENARIO stays
+  out (it took the player off the door prompt).
+- `crates/runtime/src/native.rs`: `want` is now id -> (key, second key); the
+  source lists are cached by (key, second, thirds) so a rebuilt mapping gets
+  the same list back; actions with no mapping in this control scheme are
+  logged as one summary line (VODKA: QUICK_THROW and VEH_PUSHBIKE_SPRINT_ALT).
+- `crates/controls/src/game_actions.rs`: `interact` no longer sends ENTER
+  (truekeys' E is F21 PICKUP + F22 CONTEXT...; E still holds pad Y through
+  `PAD_Y_ACTIONS` = ENTER, CONTEXT, CONTEXT_Y, LOOT, TALK, INTERACT_LOCKON_Y).
+  `attack` and `reload` also target the nine F23 melee actions (truekeys
+  `[melee]` left click and `[foot]` R). `next_camera` and `zoom_in` also
+  target ACCURATE_AIM (truekeys `[aim]` V / WheelUp).
+- Deviations: there are no weapon / aim layers yet, so F23 fires on every
+  left click (truekeys: unarmed only, a gun only shoots) and V sends
+  NEXT_CAMERA + ACCURATE_AIM. QUICK_THROW and VEH_PUSHBIKE_SPRINT_ALT have no
+  mapping in this scheme (skipped, one log line). The weapon wheel and the
+  radar holds in truekeys also need its hidden mappings in other input
+  contexts (the LB mapping that keeps the wheel open, the radar / phone-hold
+  mappings; truekeys' `srclookup` hook); those are not ported.
+- Tested in the real game (pid 25972, build with 102 native actions): log
+  `input: native keys for 102 on-foot action(s)`, `native: 102 action(s)
+  bound to keys` (change 2), 101 bound again after game rebuilds; 2 actions
+  have no mapping. E still opens and closes the balcony door (Y prompt, pad-Y
+  source). Space jumps (mid-air screenshot); left click swings the arm; C
+  look behind swings the camera to the front; N opens the phone (stays up
+  until its exit); M opens the pause menu on the map tab; Esc closes it;
+  Backspace (rest) walks the player to the rail and leans.
+- Row reads (`.local/actval.py` on the game's action state) show value 1
+  while the key is pushed for JUMP, NEXT_CAMERA, CONTEXT, ATTACK, AIM, SPRINT,
+  RELOAD, COVER, ENTER, QUICK_SWAP_WEAPON, LOOK_BEHIND, DETONATE, PING,
+  OPEN_PHOTO_MODE, DROP_WEAPON, SWITCH_SHOULDER, SNIPER_ZOOM_IN_SECONDARY,
+  PICKUP and DYNAMIC_REST_SCENARIO. Still row 0: OPEN_WHEEL_MENU,
+  MELEE_ATTACK and the other F23 actions, ACCURATE_AIM, TOGGLE_HOLSTER and
+  REVEAL_HUD. V (NEXT_CAMERA row 1) did not change the camera view in the
+  test. While the phone is open the on-foot mappings are inactive (row 0);
+  close it with pad B (0x3005 on pad device 1).
+
 ## Test log
 
 ### 2026-12-19: multiple keys per action
