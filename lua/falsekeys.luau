@@ -229,22 +229,25 @@ end
 table.sort(VK_ORDER)
 
 local VK_BACKSPACE = 8
+local VK_DELETE = 46
 
 -- The action that is waiting for a key press, and the tab it is on.
 local pending: { id: string, label: string, phase: string }? = nil
 local ACTION_TAB: { [string]: number } = {}
 local rebindSeq = 0
 
--- The last rebind sequence number saved in VISE's storage.
+-- The last rebind or reset sequence number saved in VISE's storage.
 do
     if vise ~= nil and vise.storage ~= nil and vise.storage.get ~= nil then
-        local ok, saved = pcall(vise.storage.get, "rebind")
-        if ok and type(saved) == "string" then
-            local sep = string.find(saved, "|", 1, true)
-            if sep ~= nil then
-                local n = tonumber(string.sub(saved, 1, sep - 1))
-                if n ~= nil then
-                    rebindSeq = n
+        for _, storageKey in { "rebind", "reset" } do
+            local ok, saved = pcall(vise.storage.get, storageKey)
+            if ok and type(saved) == "string" then
+                local sep = string.find(saved, "|", 1, true)
+                if sep ~= nil then
+                    local n = tonumber(string.sub(saved, 1, sep - 1))
+                    if n ~= nil and n > rebindSeq then
+                        rebindSeq = n
+                    end
                 end
             end
         end
@@ -417,6 +420,24 @@ local function send_rebind(actionId: string, key: string): boolean
     return false
 end
 
+-- Saves `seq|action ids` (or `seq|*` for all) in VISE's storage file, for
+-- the DLL to restore the default keys.
+local function send_reset(actionIds: { string }): boolean
+    if vise == nil or vise.storage == nil or vise.storage.set == nil then
+        return false
+    end
+    rebindSeq += 1
+    local target = if #actionIds == 0 then "*" else table.concat(actionIds, ",")
+    local command = tostring(rebindSeq) .. "|" .. target
+    local ok, result = pcall(vise.storage.set, "reset", command)
+    if ok and result ~= false then
+        vise.log("falsekeys: reset " .. target)
+        return true
+    end
+    vise.log("falsekeys: cannot save reset command")
+    return false
+end
+
 -- One tick of key capture while an action row waits for its new key.
 local function poll_capture()
     if pending == nil then
@@ -444,6 +465,12 @@ local function poll_capture()
                 end_rebind()
                 return
             end
+            if vk == VK_DELETE then
+                local actionId = pending.id
+                end_rebind()
+                send_reset({ actionId })
+                return
+            end
             local actionId = pending.id
             local keyName = VK_NAMES[vk]
             end_rebind()
@@ -459,7 +486,7 @@ local function build_rows(tabIndex: number): { any }
     if tabIndex <= #TABS then
         local tab = TABS[tabIndex]
         if pending ~= nil and ACTION_TAB[pending.id] == tabIndex then
-            table.insert(rows, UI.info("Rebind " .. pending.label, "Press a key, Backspace cancels"))
+            table.insert(rows, UI.info("Rebind " .. pending.label, "Press a key, Delete resets, Backspace cancels"))
         end
         for _, group in tab.groups do
             table.insert(rows, UI.header(group.name))
@@ -468,6 +495,13 @@ local function build_rows(tabIndex: number): { any }
                     begin_rebind(action.id, action.label)
                 end, { id = action.id, badge = keys_line(action.id) }))
             end
+            local groupIds: { string } = {}
+            for _, action in group.actions do
+                table.insert(groupIds, action.id)
+            end
+            table.insert(rows, UI.action("Reset " .. group.name .. " to Defaults", function()
+                send_reset(groupIds)
+            end, { badge = "Reset" }))
         end
     end
     if #rows == 0 then
@@ -477,6 +511,10 @@ local function build_rows(tabIndex: number): { any }
             table.insert(rows, UI.header("About"))
             table.insert(rows, UI.info("Plugin", "falsekeys " .. versionName))
         end
+        table.insert(rows, UI.header("Defaults"))
+        table.insert(rows, UI.action("Reset All to Defaults", function()
+            send_reset({})
+        end, { badge = "Reset" }))
     end
     return rows
 end

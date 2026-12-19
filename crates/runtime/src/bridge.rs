@@ -16,7 +16,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use falsekeys_controls::rebind::{self, Rebind};
+use falsekeys_controls::rebind::{self, Rebind, Reset};
 use falsekeys_controls::settings::Settings;
 use falsekeys_controls::status::Status;
 
@@ -57,23 +57,22 @@ pub fn run_forever() -> ! {
         settings_path.display()
     ));
 
-    // A command left in VISE's storage from an earlier session must not be
-    // applied again: start after its sequence number.
+    // Commands left in VISE's storage from an earlier session must not be
+    // applied again: start after their sequence numbers.
     let mut last_rebind_seq = current_rebind_seq(&storage);
+    let mut last_reset_seq = current_reset_seq(&storage);
     let mut seq: u64 = 0;
     let mut ticks: u32 = 0;
     let mut last_error = String::new();
     loop {
-        let mut changed = false;
-        if poll_rebind(
+        let changed = poll_commands(
             &storage,
             &settings_path,
             &mut last_rebind_seq,
+            &mut last_reset_seq,
             &mut settings,
             &mut last_error,
-        ) {
-            changed = true;
-        }
+        );
         if changed || ticks % HEARTBEAT_TICKS == 0 {
             seq = seq.wrapping_add(1);
             let status = Status {
@@ -92,12 +91,29 @@ pub fn run_forever() -> ! {
     }
 }
 
-/// Reads the rebind command file. Applies one new command and returns `true`
-/// when a rebind took effect, so the caller publishes the status at once.
-fn poll_rebind(
+/// One command from the Keybinds page.
+enum ScreenCommand {
+    Rebind(Rebind),
+    Reset(Reset),
+}
+
+impl ScreenCommand {
+    fn seq(&self) -> u64 {
+        match self {
+            ScreenCommand::Rebind(c) => c.seq,
+            ScreenCommand::Reset(c) => c.seq,
+        }
+    }
+}
+
+/// Reads the VISE storage file and applies every new rebind or reset command
+/// in sequence order. Returns `true` when at least one command took effect,
+/// so the caller publishes the status at once.
+fn poll_commands(
     storage: &Path,
     settings_path: &Path,
-    last_seq: &mut u64,
+    last_rebind_seq: &mut u64,
+    last_reset_seq: &mut u64,
     settings: &mut Settings,
     last_error: &mut String,
 ) -> bool {
@@ -112,43 +128,89 @@ fn poll_rebind(
             return false;
         }
     };
-    let command = match rebind::parse_storage(&text) {
-        Ok(Some(command)) => command,
-        Ok(None) => return false,
-        Err(err) => {
-            log_once(
-                &format!("screen: bad command in {} ({})", storage.display(), err),
-                last_error,
-            );
-            return false;
+    let mut pending: Vec<ScreenCommand> = Vec::new();
+    match rebind::parse_storage(&text) {
+        Ok(Some(command)) if command.seq > *last_rebind_seq => {
+            *last_rebind_seq = command.seq;
+            pending.push(ScreenCommand::Rebind(command));
         }
-    };
-    if command.seq <= *last_seq {
-        return false;
+        Ok(_) => {}
+        Err(err) => log_once(
+            &format!("screen: bad rebind command in {} ({})", storage.display(), err),
+            last_error,
+        ),
     }
-    *last_seq = command.seq;
+    match rebind::parse_reset_storage(&text) {
+        Ok(Some(command)) if command.seq > *last_reset_seq => {
+            *last_reset_seq = command.seq;
+            pending.push(ScreenCommand::Reset(command));
+        }
+        Ok(_) => {}
+        Err(err) => log_once(
+            &format!("screen: bad reset command in {} ({})", storage.display(), err),
+            last_error,
+        ),
+    }
+    pending.sort_by_key(ScreenCommand::seq);
+    let mut changed = false;
+    for command in pending {
+        match command {
+            ScreenCommand::Rebind(command) => {
+                let label = format!("rebind {} -> {}", command.action, command.key);
+                if apply_command(settings, settings_path, &label, command.seq, |s| {
+                    rebind::apply_rebind(s, &command.action, &command.key)
+                }) {
+                    changed = true;
+                }
+            }
+            ScreenCommand::Reset(command) => {
+                let target = if command.actions.is_empty() {
+                    "all".to_string()
+                } else {
+                    command.actions.join(",")
+                };
+                let label = format!("reset {target} to defaults");
+                if apply_command(settings, settings_path, &label, command.seq, |s| {
+                    rebind::apply_reset(s, &command.actions).map(|_| ()).map_err(|err| err)
+                }) {
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// Applies one command, saves `keybinds.json` and logs the result. On a save
+/// error the previous settings are restored.
+fn apply_command<F>(
+    settings: &mut Settings,
+    settings_path: &Path,
+    label: &str,
+    seq: u64,
+    apply: F,
+) -> bool
+where
+    F: FnOnce(&mut Settings) -> Result<(), String>,
+{
     let before = settings.clone();
-    if let Err(err) = rebind::apply_rebind(settings, &command.action, &command.key) {
-        log::line(&format!("screen: rebind {} -> {} ignored ({})", command.action, command.key, err));
+    if let Err(err) = apply(settings) {
+        log::line(&format!("screen: {label} ignored ({err})"));
         return false;
     }
     match save_and_reload(settings, settings_path) {
         Ok(reloaded) => {
             *settings = reloaded;
             log::line(&format!(
-                "settings: rebind {} -> {} in '{}' (from screen, seq {})",
-                command.action,
-                command.key,
-                settings.active_profile,
-                command.seq
+                "settings: {label} in '{}' (from screen, seq {seq})",
+                settings.active_profile
             ));
             true
         }
         Err(err) => {
             *settings = before;
             log::line(&format!(
-                "settings: rebind {} -> {} not saved ({}); using the previous settings",
-                command.action, command.key, err
+                "settings: {label} not saved ({err}); using the previous settings"
             ));
             false
         }
@@ -165,13 +227,24 @@ fn save_and_reload(settings: &Settings, settings_path: &Path) -> Result<Settings
     Settings::from_json(&text).map_err(|err| format!("keybinds.json is invalid after write ({err})"))
 }
 
-/// The sequence number of the command already in the storage file, or 0.
+/// The rebind sequence number already in the storage file, or 0.
 fn current_rebind_seq(storage: &Path) -> u64 {
     let Ok(text) = fs::read_to_string(storage) else {
         return 0;
     };
     match rebind::parse_storage(&text) {
         Ok(Some(Rebind { seq, .. })) => seq,
+        _ => 0,
+    }
+}
+
+/// The reset sequence number already in the storage file, or 0.
+fn current_reset_seq(storage: &Path) -> u64 {
+    let Ok(text) = fs::read_to_string(storage) else {
+        return 0;
+    };
+    match rebind::parse_reset_storage(&text) {
+        Ok(Some(Reset { seq, .. })) => seq,
         _ => 0,
     }
 }

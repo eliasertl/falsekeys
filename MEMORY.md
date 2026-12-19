@@ -143,7 +143,54 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 21 passed, `cargo test -p
   falsekeys-runtime` 2 passed, release build OK.
 
+## Reset to defaults (2026-12-19)
+
+- Bridge command under a second storage key `reset`:
+  `vise.storage.set("reset", "seq|action_id[,action_id...]")` or `seq|*` for
+  all actions. `crates/controls/src/rebind.rs` has `parse_reset_storage`,
+  `parse_reset_command` and `apply_reset` (defaults come from `actions.rs`).
+  The DLL polls both keys and applies new commands in `seq` order; the page
+  uses one shared counter (`rebindSeq`) and at startup takes the highest
+  saved sequence of both keys.
+- Screen: during capture the prompt says `Press a key, Delete resets,
+  Backspace cancels`; Delete resets the pending row instead of binding it (so
+  the Delete key cannot be bound this way for now). Each group ends with a
+  `Reset <group> to Defaults` row (badge `Reset`); the Settings tab has a
+  `Defaults` group with `Reset All to Defaults`. After any reset the list
+  rebuilds and the selection returns to the first row.
+- Log lines: `settings: reset move_left to defaults in 'Profile 1' (from
+  screen, seq N)` and `settings: reset all to defaults ...`.
+- Tests: `cargo test -p falsekeys-controls` 23 passed, `cargo test -p
+  falsekeys-runtime` 2 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: reset to defaults (VODKA 0.8.1)
+
+- Installed DLL + script, started the game from VODKA 0.8.1 launcher (Play at
+  desktop 2468,1207; game pid 4056). `falsekeys.log` startup line OK;
+  `vise.log` `falsekeys: Keybinds page registered`, no errors.
+- Settings tab showed `Profile 1`, `falsekeys 0.1.0`, `Defaults` with `Reset
+  All to Defaults  Reset` (`open1_small.jpg`). On Foot tab showed `Reset
+  Movement to Defaults` as the last Movement row, 1/26 (`onfoot2_small.jpg`).
+- Row: picked `Move Left`, prompt `Rebind Move Left  Press a key, Delete
+  resets, Backspace cancels` (`prompt_small.jpg`); `J` saved `rebind
+  7|move_left|J`; picking it again and pressing Delete reset it to `A`
+  (`resetrow_small.jpg`), storage `{"rebind":"7|move_left|J","reset":
+  "8|move_left"}`, log `settings: reset move_left to defaults ... seq 8`.
+- Group: set `Move Forward` to `K` (seq 10), picked `Reset Movement to
+  Defaults` (row 8): all seven Movement rows back to defaults
+  (`group_before_small.jpg`, `group_after_small.jpg`), log `settings: reset
+  move_forward,move_backward,move_left,move_right,sprint,jump,crouch to
+  defaults ... seq 11`.
+- All: `next_camera` was `J` from a stray rebind (seq 9); `Reset All to
+  Defaults` on the Settings tab restored `next_camera` to `V` (`keybinds.json`),
+  log `settings: reset all to defaults in 'Profile 1' ... seq 12`.
+- Closed with Backspace twice; final screenshot in gameplay
+  (`final_small.jpg`). Not tested: the `Plugin not running` view of the new
+  reset rows, and scrolling to reset rows of the long tabs.
+- VODKA 0.8.1: the launcher showed an exit-code banner after the old game
+  was force-closed with taskkill; Play still worked.
 
 ### 2026-12-19: editable rows and live rebind
 

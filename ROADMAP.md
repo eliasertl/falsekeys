@@ -20,8 +20,9 @@ push one at a time. Update this file when an item is done or changes.
    key. External edits to the file (outside the screen) are not watched yet.
 7. **Asking for a key press when rebinding** — done: picking a row waits for
    the next key or mouse button; Backspace cancels.
-8. **Reset to defaults** — restore the default bindings of a row, a group, or
-   all bindings.
+8. **Reset to defaults** — done: Delete during a rebind capture resets that
+   row; each group has a `Reset <group> to Defaults` row; the Settings tab has
+   `Reset All to Defaults`.
 9. **Per-tab colored keymap picture** — each tab shows a keyboard and mouse
    picture; every key used in the tab is colored by its action group.
 10. **Keycap prompts** — draw keyboard and mouse keycaps in the game's own

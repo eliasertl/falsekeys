@@ -89,7 +89,15 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
   polls that file every 250 ms (`crates/controls/src/rebind.rs`), applies a
   command only when `seq` is new, writes `keybinds.json`, reads it back as the
   live settings, logs `settings: rebind ...` and publishes the status at once.
-  Backspace cancels a capture; the mouse wheel is not captured.
+  Backspace cancels a capture; the mouse wheel is not captured. Delete during
+  a capture resets that row to its default key.
+- Reset flow (page -> DLL): the page writes `vise.storage.set("reset",
+  "seq|action ids")` or `seq|*` for every action, under the storage key
+  `reset`. The DLL polls the same file, applies the new command once, restores
+  the default keys from the action table, writes `keybinds.json`, reads it
+  back, logs `settings: reset ...` and publishes the status at once. Every
+  group has a `Reset <group> to Defaults` row; the Settings tab has
+  `Reset All to Defaults`.
 
 ## Build and test commands
 
