@@ -286,7 +286,14 @@ local TABS: { TabDef } = {
     },
     {
         name = "Settings",
-        groups = {},
+        groups = {
+            {
+                name = "Keybinds",
+                actions = {
+                    { id = "open_keybinds", label = "Open Keybinds Menu" },
+                },
+            },
+        },
     },
 }
 
@@ -327,8 +334,10 @@ local VK_NAMES: { [number]: string } = {
     [219] = "[", [220] = "\\", [221] = "]", [222] = "'",
 }
 local VK_ORDER: { number } = {}
-for vk in pairs(VK_NAMES) do
+local VK_BY_NAME: { [string]: number } = {}
+for vk, name in pairs(VK_NAMES) do
     table.insert(VK_ORDER, vk)
+    VK_BY_NAME[name] = vk
 end
 table.sort(VK_ORDER)
 
@@ -664,7 +673,7 @@ local function build_rows(tabIndex: number): { any }
             end, { badge = "Reset" }))
         end
     end
-    if #rows == 0 then
+    if tabIndex == #TABS then
         table.insert(rows, UI.header("Profiles"))
         if connected and #profileNames > 0 then
             local activeIndex = table.find(profileNames, profileName) or 1
@@ -763,6 +772,18 @@ vise.on_tick(function(dt: number)
     end
     if pending ~= nil and page ~= nil and page.is_open then
         poll_capture()
+    end
+    -- The Settings shortcut opens or closes the Keybinds page directly.
+    if pending == nil and connected and page ~= nil and vise ~= nil and vise.input ~= nil
+        and vise.input.just_pressed ~= nil then
+        local keyName = bindings["open_keybinds"]
+        local vk = if keyName ~= nil then VK_BY_NAME[keyName] else nil
+        if vk ~= nil then
+            local ok, pressed = pcall(vise.input.just_pressed, vk)
+            if ok and pressed == true then
+                UI.toggle_open(page)
+            end
+        end
     end
     UI.tick(dt)
 end)
