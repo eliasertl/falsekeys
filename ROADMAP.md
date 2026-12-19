@@ -50,7 +50,10 @@ push one at a time. Update this file when an item is done or changes.
       a comment) and reports it in the log; the game reads it on next start.
 - [ ] 13. **Packaging and install** — simple install notes/script and
       releases.
-- [ ] 14. **Native key path for interactions** — attach the game's keyboard
-      device, give each action its own key source list and drop VODKA's pad so
-      E opens the balcony door; the first attempt was reverted, findings and
-      open questions are in `MEMORY.md`, native key path attempt.
+- [x] 14. **Native key path for interactions** — done: `native.rs` attaches
+      the game's keyboard device, gives the interaction actions source lists
+      that hold spare keys (F21, F22) and queues their key edges in the game's
+      input queue; E opens and closes the balcony door. The door prompts
+      listen on the pad-Y source itself, so the ENTER action holds that source
+      too while it is wanted. See `MEMORY.md`, native key path for
+      interactions.

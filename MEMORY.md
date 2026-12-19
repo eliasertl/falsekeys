@@ -365,6 +365,47 @@ tested piece of work.
   ~1301-1600, NATIVE block ~3140-3205, `native_host.rs`,
   `docs/research/native-input-notes.md`).
 
+## Native key path for interactions (2026-12-19)
+
+- `crates/runtime/src/native.rs` (port of truekeys' KEYBIND block and
+  `push_key`): attaches the game's keyboard device to the player's mapper
+  (`0x041C9310`, re-checked each frame), gives each native action a copy of
+  its source list holding spare key F21 (`0x84`, PICKUP) or F22 (`0x85`,
+  ENTER, CONTEXT, CONTEXT_Y, LOOT, TALK, INTERACT_LOCKON_Y), marks the routing
+  dirty (`0x01BA5250`) and pushes the key down/up edges through the game's
+  input queue `0x041C94D0(mapper, {packed = key<<8 | dev, flags 7/11, 0,
+  value})`. Sources in the copied list keep the original `third` field
+  (`0x14bd00` Y, `0x82500` A/B, `0x14ee00` X). `LOOT` (0x257) has no mapping in
+  this scheme and is skipped with a log line.
+- `crates/runtime/src/input.rs`: `NATIVE_KEYS` resolves the native actions;
+  each tick the active profile's values are computed as before, the native
+  action ids are read for the spare keys and then removed from `values` so the
+  hook row copy does not drive them (the game skips its own row update for an
+  action the drive answers; that was the conflict found earlier).
+- `crates/controls/src/game_actions.rs`: `interact` now also sends `ENTER`.
+  `DYNAMIC_SCENARIO` (was in `interact`, truekeys F22) is removed from
+  `interact` and from the native keys: on the spare key it sits beside the
+  door (the rail lean) and took the player off the door prompt instead of the
+  prompt answering.
+- The door prompt ("Y OPEN" / "Y CLOSE"): its listener in the game's
+  listener registry (`base+0x9E25800` -> `+0x140` map) is filed under the raw
+  pad-Y source `0x3004` and stays there whatever the ENTER action's source
+  list holds (verified with the 7 native actions on `0x85`: the map at the
+  door had `3004:1` and no `0x85` entry; writing the listener-stale byte
+  `0xAB7B151` from outside did not refile the map). The prompt answers the
+  game's input queue event for key `0x3004` on pad device 1 (`onepush.py
+  0x3004 1 1` opened the door with ENTER still on `0x85`). So while the ENTER
+  action is wanted (E via `interact`, F via `enter_vehicle`), falsekeys also
+  pushes that pad-Y source down/up (`PAD_Y` in `native.rs`).
+- Tested in the real game (pid 21464, build with the 7 native actions +
+  pad-Y): at the balcony door the "Y OPEN" prompt is visible; a 0.4 s hold of
+  E opened the door (glass door slid open, prompt changed to "Y CLOSE",
+  e5.jpg/e6.jpg); E again closed it (e7.jpg); E again opened it (e8.jpg).
+  W walked to the door, no error lines in `falsekeys.log`. VODKA's stand-in
+  pad stays as it was (not dropped).
+- Not tested: F (`enter_vehicle`) at a car door, other Y prompts (vehicles,
+  ATM, shops), CONTEXT/CONTEXT_Y-only interactions, `LOOT` (no mapping).
+
 ## Test log
 
 ### 2026-12-19: multiple keys per action
