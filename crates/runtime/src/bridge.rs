@@ -225,9 +225,13 @@ fn poll_commands(
     for command in pending {
         match command {
             ScreenCommand::Rebind(command) => {
-                let label = format!("rebind {} -> {}", command.action, command.key);
+                let verb = match command.op {
+                    rebind::RebindOp::Add => "add",
+                    rebind::RebindOp::Remove => "remove",
+                };
+                let label = format!("rebind {} {} {}", command.action, verb, command.key);
                 if apply_command(settings, settings_path, &label, command.seq, |s| {
-                    rebind::apply_rebind(s, &command.action, &command.key)
+                    rebind::apply_rebind(s, &command.action, &command.key, command.op)
                 }) {
                     changed = true;
                 }

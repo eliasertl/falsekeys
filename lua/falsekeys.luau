@@ -302,6 +302,7 @@ local profileName = ""
 local profileNames: { string } = {}
 local versionName = ""
 local bindings: { [string]: string } = {}
+local bindingKeys: { [string]: { string } } = {}
 local lastRaw: string? = nil
 local lastChangeMs = 0
 local nowMs = 0
@@ -403,11 +404,13 @@ local function split(text: string, sep: string): { string }
     return out
 end
 
--- Parses `move_left=A;attack=Left Click|R` into the display strings.
-local function parse_bindings(field: string): { [string]: string }
+-- Parses `move_left=A;attack=Left Click|R` into display strings and key
+-- lists (one action can hold several keys).
+local function parse_bindings(field: string): { display: { [string]: string }, keys: { [string]: { string } } }
     local parsed: { [string]: string } = {}
+    local lists: { [string]: { string } } = {}
     if #field == 0 then
-        return parsed
+        return { display = parsed, keys = lists }
     end
     for _, entry in split(field, ";") do
         local eq = string.find(entry, "=", 1, true)
@@ -416,10 +419,24 @@ local function parse_bindings(field: string): { [string]: string }
             local keys = split(string.sub(entry, eq + 1), "|")
             if #id > 0 and #keys > 0 and #keys[1] > 0 then
                 parsed[id] = table.concat(keys, " + ")
+                lists[id] = keys
             end
         end
     end
-    return parsed
+    return { display = parsed, keys = lists }
+end
+
+local function action_has_key(actionId: string, key: string): boolean
+    local keys = bindingKeys[actionId]
+    if keys == nil then
+        return false
+    end
+    for _, existing in keys do
+        if existing == key then
+            return true
+        end
+    end
+    return false
 end
 
 local function same_bindings(a: { [string]: string }, b: { [string]: string }): boolean
@@ -487,9 +504,16 @@ local function refresh_status()
                         rowsDirty = true
                     end
                     local field = read_string_field(raw, "bindings")
-                    local nextBindings = if field ~= nil then parse_bindings(field) else {}
+                    local nextBindings: { [string]: string } = {}
+                    local nextKeys: { [string]: { string } } = {}
+                    if field ~= nil then
+                        local maps = parse_bindings(field)
+                        nextBindings = maps.display
+                        nextKeys = maps.keys
+                    end
                     if not same_bindings(nextBindings, bindings) then
                         bindings = nextBindings
+                        bindingKeys = nextKeys
                         rowsDirty = true
                     end
                 end
@@ -544,16 +568,17 @@ local function end_rebind()
     rowsDirty = true
 end
 
--- Saves `seq|action|key` in VISE's storage file, for the DLL to pick up.
-local function send_rebind(actionId: string, key: string): boolean
+-- Saves `seq|action|add|key` or `seq|action|remove|key` in VISE's storage
+-- file, for the DLL to pick up.
+local function send_rebind(actionId: string, key: string, op: string): boolean
     if vise == nil or vise.storage == nil or vise.storage.set == nil then
         return false
     end
     rebindSeq += 1
-    local command = tostring(rebindSeq) .. "|" .. actionId .. "|" .. key
+    local command = tostring(rebindSeq) .. "|" .. actionId .. "|" .. op .. "|" .. key
     local ok, result = pcall(vise.storage.set, "rebind", command)
     if ok and result ~= false then
-        vise.log("falsekeys: rebind " .. actionId .. " -> " .. key)
+        vise.log("falsekeys: rebind " .. actionId .. " " .. op .. " " .. key)
         return true
     end
     vise.log("falsekeys: cannot save rebind command")
@@ -642,8 +667,11 @@ local function poll_capture()
             end
             local actionId = pending.id
             local keyName = VK_NAMES[vk]
+            -- A key that is already on the action is removed; a new key is
+            -- added. This way an action can hold several keys.
+            local op = if action_has_key(actionId, keyName) then "remove" else "add"
             end_rebind()
-            send_rebind(actionId, keyName)
+            send_rebind(actionId, keyName, op)
             return
         end
     end
@@ -655,7 +683,7 @@ local function build_rows(tabIndex: number): { any }
     if tabIndex <= #TABS then
         local tab = TABS[tabIndex]
         if pending ~= nil and ACTION_TAB[pending.id] == tabIndex then
-            table.insert(rows, UI.info("Rebind " .. pending.label, "Press a key, Delete resets, Backspace cancels"))
+            table.insert(rows, UI.info("Rebind " .. pending.label, "Press a key to add or remove it, Delete resets, Backspace cancels"))
         end
         for _, group in tab.groups do
             table.insert(rows, UI.header(group.name))
@@ -776,12 +804,17 @@ vise.on_tick(function(dt: number)
     -- The Settings shortcut opens or closes the Keybinds page directly.
     if pending == nil and connected and page ~= nil and vise ~= nil and vise.input ~= nil
         and vise.input.just_pressed ~= nil then
-        local keyName = bindings["open_keybinds"]
-        local vk = if keyName ~= nil then VK_BY_NAME[keyName] else nil
-        if vk ~= nil then
-            local ok, pressed = pcall(vise.input.just_pressed, vk)
-            if ok and pressed == true then
-                UI.toggle_open(page)
+        local shortcutKeys = bindingKeys["open_keybinds"]
+        if shortcutKeys ~= nil then
+            for _, keyName in shortcutKeys do
+                local vk = VK_BY_NAME[keyName]
+                if vk ~= nil then
+                    local ok, pressed = pcall(vise.input.just_pressed, vk)
+                    if ok and pressed == true then
+                        UI.toggle_open(page)
+                        break
+                    end
+                end
             end
         end
     end

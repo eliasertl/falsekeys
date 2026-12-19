@@ -18,12 +18,20 @@ pub const RESET_KEY: &str = "reset";
 /// The key in the VISE storage file that holds a profile command.
 pub const PROFILE_KEY: &str = "profile";
 
+/// Adds a key to an action, or removes one key from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RebindOp {
+    Add,
+    Remove,
+}
+
 /// One rebind request from the Keybinds page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rebind {
     pub seq: u64,
     pub action: String,
     pub key: String,
+    pub op: RebindOp,
 }
 
 /// Parses the VISE storage file and returns its rebind command, if any.
@@ -167,14 +175,34 @@ pub fn apply_profile_command(settings: &mut Settings, command: &ProfileCommand) 
     }
 }
 
-/// Parses one `seq|action_id|Key Name` command string.
+/// Parses one `seq|action_id|add|Key Name` or `seq|action_id|remove|Key Name`
+/// command string. The older 3-part `seq|action_id|Key Name` form is accepted
+/// as `add`.
 pub fn parse_command(text: &str) -> Result<Rebind, String> {
-    let mut parts = text.splitn(3, '|');
+    let mut parts = text.splitn(4, '|');
     let seq_text = parts.next().unwrap_or("").trim();
     let action = parts.next().unwrap_or("").trim();
-    let key = parts.next().unwrap_or("").trim();
+    let third = parts.next().unwrap_or("").trim();
+    let fourth = parts.next().map(str::trim);
+    let (op, key) = match fourth {
+        Some(key) => {
+            let op = match third {
+                "add" => RebindOp::Add,
+                "remove" => RebindOp::Remove,
+                other => {
+                    return Err(format!(
+                        "unknown rebind operation '{other}' (expected 'add' or 'remove')"
+                    ))
+                }
+            };
+            (op, key)
+        }
+        None => (RebindOp::Add, third),
+    };
     if seq_text.is_empty() || action.is_empty() || key.is_empty() {
-        return Err(format!("rebind command must be 'seq|action|key', got '{text}'"));
+        return Err(format!(
+            "rebind command must be 'seq|action|op|key', got '{text}'"
+        ));
     }
     let seq: u64 = seq_text
         .parse()
@@ -183,6 +211,7 @@ pub fn parse_command(text: &str) -> Result<Rebind, String> {
         seq,
         action: action.to_string(),
         key: key.to_string(),
+        op,
     })
 }
 
@@ -213,8 +242,15 @@ pub fn apply_reset(settings: &mut Settings, actions: &[String]) -> Result<usize,
     Ok(targets.len())
 }
 
-/// Replaces the keys of one action in the active profile with a single key.
-pub fn apply_rebind(settings: &mut Settings, action: &str, key: &str) -> Result<(), String> {
+/// Adds a key to one action in the active profile, or removes it. An action
+/// can hold several keys; adding a key that is already there does nothing,
+/// and removing a key that is not there does nothing.
+pub fn apply_rebind(
+    settings: &mut Settings,
+    action: &str,
+    key: &str,
+    op: RebindOp,
+) -> Result<(), String> {
     if action.is_empty() {
         return Err("rebind action id is empty".to_string());
     }
@@ -226,7 +262,19 @@ pub fn apply_rebind(settings: &mut Settings, action: &str, key: &str) -> Result<
         .profiles
         .get_mut(&profile_name)
         .ok_or_else(|| format!("active profile '{profile_name}' is missing"))?;
-    profile.insert(action.to_string(), vec![key.to_string()]);
+    match op {
+        RebindOp::Add => {
+            let keys = profile.entry(action.to_string()).or_default();
+            if !keys.iter().any(|k| k == key) {
+                keys.push(key.to_string());
+            }
+        }
+        RebindOp::Remove => {
+            if let Some(keys) = profile.get_mut(action) {
+                keys.retain(|k| k != key);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -238,7 +286,15 @@ mod tests {
     fn parses_storage_with_command() {
         let text = r#"{"rebind":"7|move_left|J"}"#;
         let rebind = parse_storage(text).expect("must parse").expect("has command");
-        assert_eq!(rebind, Rebind { seq: 7, action: "move_left".to_string(), key: "J".to_string() });
+        assert_eq!(
+            rebind,
+            Rebind {
+                seq: 7,
+                action: "move_left".to_string(),
+                key: "J".to_string(),
+                op: RebindOp::Add,
+            }
+        );
     }
 
     #[test]
@@ -256,6 +312,26 @@ mod tests {
         assert!(parse_command("x|move_left|J").is_err());
         assert!(parse_command("7||J").is_err());
         assert!(parse_command("7|move_left|").is_err());
+        assert!(parse_command("7|move_left|toggle|J").is_err());
+        assert!(parse_command("7|move_left|add|").is_err());
+        assert_eq!(
+            parse_command("8|attack|add|R").expect("add form"),
+            Rebind {
+                seq: 8,
+                action: "attack".to_string(),
+                key: "R".to_string(),
+                op: RebindOp::Add,
+            }
+        );
+        assert_eq!(
+            parse_command("9|attack|remove|Left Click").expect("remove form"),
+            Rebind {
+                seq: 9,
+                action: "attack".to_string(),
+                key: "Left Click".to_string(),
+                op: RebindOp::Remove,
+            }
+        );
     }
 
     #[test]
@@ -273,12 +349,43 @@ mod tests {
             "Profile 2".to_string(),
             [("move_left".to_string(), vec!["K".to_string()])].into_iter().collect(),
         );
-        apply_rebind(&mut settings, "move_left", "J").expect("must apply");
-        assert_eq!(settings.profiles["Profile 1"]["move_left"], vec!["J".to_string()]);
+        apply_rebind(&mut settings, "move_left", "J", RebindOp::Add).expect("must apply");
+        assert_eq!(
+            settings.profiles["Profile 1"]["move_left"],
+            vec!["A".to_string(), "J".to_string()]
+        );
         assert_eq!(settings.profiles["Profile 2"]["move_left"], vec!["K".to_string()]);
         let text = settings.to_json_pretty();
         let again = Settings::from_json(&text).expect("must round-trip");
-        assert_eq!(again.profiles["Profile 1"]["move_left"], vec!["J".to_string()]);
+        assert_eq!(
+            again.profiles["Profile 1"]["move_left"],
+            vec!["A".to_string(), "J".to_string()]
+        );
+    }
+
+    #[test]
+    fn adds_and_removes_multiple_keys_on_an_action() {
+        let mut settings = Settings::default();
+        // Attack starts as Left Click; add R, then remove Left Click.
+        apply_rebind(&mut settings, "attack", "R", RebindOp::Add).expect("add");
+        assert_eq!(
+            settings.profiles["Profile 1"]["attack"],
+            vec!["Left Click".to_string(), "R".to_string()]
+        );
+        // Adding the same key again does not duplicate it.
+        apply_rebind(&mut settings, "attack", "R", RebindOp::Add).expect("add again");
+        assert_eq!(settings.profiles["Profile 1"]["attack"].len(), 2);
+        apply_rebind(&mut settings, "attack", "Left Click", RebindOp::Remove).expect("remove");
+        assert_eq!(settings.profiles["Profile 1"]["attack"], vec!["R".to_string()]);
+        // Removing a key that is not bound does nothing; the list can go empty.
+        apply_rebind(&mut settings, "attack", "Z", RebindOp::Remove).expect("remove missing");
+        apply_rebind(&mut settings, "attack", "R", RebindOp::Remove).expect("remove last");
+        assert!(settings.profiles["Profile 1"]["attack"].is_empty());
+        assert!(!settings
+            .bindings_field()
+            .split(';')
+            .any(|entry| entry.starts_with("attack=")));
+        assert!(settings.bindings_field().contains("jump=Space"));
     }
 
     #[test]
@@ -301,15 +408,19 @@ mod tests {
     #[test]
     fn resets_row_group_and_all_in_active_profile() {
         let mut settings = Settings::default();
-        apply_rebind(&mut settings, "move_left", "J").expect("must apply");
-        apply_rebind(&mut settings, "move_right", "K").expect("must apply");
+        apply_rebind(&mut settings, "move_left", "A", RebindOp::Remove).expect("must apply");
+        apply_rebind(&mut settings, "move_left", "J", RebindOp::Add).expect("must apply");
+        apply_rebind(&mut settings, "move_right", "K", RebindOp::Add).expect("must apply");
         apply_reset(&mut settings, &["move_left".to_string()]).expect("row reset");
         assert_eq!(settings.profiles["Profile 1"]["move_left"], vec!["A".to_string()]);
-        assert_eq!(settings.profiles["Profile 1"]["move_right"], vec!["K".to_string()]);
+        assert_eq!(
+            settings.profiles["Profile 1"]["move_right"],
+            vec!["D".to_string(), "K".to_string()]
+        );
         apply_reset(&mut settings, &["move_left".to_string(), "move_right".to_string()])
             .expect("group reset");
         assert_eq!(settings.profiles["Profile 1"]["move_right"], vec!["D".to_string()]);
-        apply_rebind(&mut settings, "jump", "J").expect("must apply");
+        apply_rebind(&mut settings, "jump", "J", RebindOp::Add).expect("must apply");
         let count = apply_reset(&mut settings, &[]).expect("all reset");
         assert_eq!(count, crate::actions::ACTIONS.len());
         assert_eq!(settings.profiles["Profile 1"]["jump"], vec!["Space".to_string()]);
@@ -338,7 +449,7 @@ mod tests {
     #[test]
     fn switches_and_creates_profiles_with_own_bindings() {
         let mut settings = Settings::default();
-        apply_rebind(&mut settings, "move_left", "J").expect("must apply");
+        apply_rebind(&mut settings, "move_left", "J", RebindOp::Add).expect("must apply");
         let new_profile = ProfileCommand {
             seq: 1,
             action: ProfileAction::New,
@@ -347,10 +458,19 @@ mod tests {
         apply_profile_command(&mut settings, &new_profile).expect("new profile");
         assert_eq!(settings.active_profile, "Profile 2");
         assert_eq!(settings.profile_names(), vec!["Profile 1".to_string(), "Profile 2".to_string()]);
-        assert_eq!(settings.profiles["Profile 2"]["move_left"], vec!["J".to_string()]);
-        apply_rebind(&mut settings, "move_left", "K").expect("must apply");
-        assert_eq!(settings.profiles["Profile 2"]["move_left"], vec!["K".to_string()]);
-        assert_eq!(settings.profiles["Profile 1"]["move_left"], vec!["J".to_string()]);
+        assert_eq!(
+            settings.profiles["Profile 2"]["move_left"],
+            vec!["A".to_string(), "J".to_string()]
+        );
+        apply_rebind(&mut settings, "move_left", "K", RebindOp::Add).expect("must apply");
+        assert_eq!(
+            settings.profiles["Profile 2"]["move_left"],
+            vec!["A".to_string(), "J".to_string(), "K".to_string()]
+        );
+        assert_eq!(
+            settings.profiles["Profile 1"]["move_left"],
+            vec!["A".to_string(), "J".to_string()]
+        );
         let switch_back = ProfileCommand {
             seq: 2,
             action: ProfileAction::Switch,
@@ -358,7 +478,7 @@ mod tests {
         };
         apply_profile_command(&mut settings, &switch_back).expect("switch back");
         assert_eq!(settings.active_profile, "Profile 1");
-        assert!(settings.bindings_field().contains("move_left=J"));
+        assert!(settings.bindings_field().contains("move_left=A|J"));
         let missing = ProfileCommand {
             seq: 3,
             action: ProfileAction::Switch,
@@ -385,7 +505,7 @@ mod tests {
             name: "Profile 2".to_string(),
         };
         apply_profile_command(&mut settings, &new_profile).expect("new profile");
-        apply_rebind(&mut settings, "move_left", "J").expect("must apply");
+        apply_rebind(&mut settings, "move_left", "J", RebindOp::Add).expect("must apply");
         let rename = ProfileCommand {
             seq: 2,
             action: ProfileAction::Rename,
@@ -394,7 +514,10 @@ mod tests {
         apply_profile_command(&mut settings, &rename).expect("rename active");
         assert_eq!(settings.active_profile, "Street");
         assert_eq!(settings.profile_names(), vec!["Profile 1".to_string(), "Street".to_string()]);
-        assert_eq!(settings.profiles["Street"]["move_left"], vec!["J".to_string()]);
+        assert_eq!(
+            settings.profiles["Street"]["move_left"],
+            vec!["A".to_string(), "J".to_string()]
+        );
         let duplicate = ProfileCommand {
             seq: 3,
             action: ProfileAction::Rename,
@@ -424,7 +547,7 @@ mod tests {
     #[test]
     fn applies_rebind_to_new_action_id() {
         let mut settings = Settings::default();
-        apply_rebind(&mut settings, "my_extra", "F6").expect("must apply");
+        apply_rebind(&mut settings, "my_extra", "F6", RebindOp::Add).expect("must apply");
         assert_eq!(settings.profiles["Profile 1"]["my_extra"], vec!["F6".to_string()]);
     }
 }
