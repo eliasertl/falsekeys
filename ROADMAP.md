@@ -59,11 +59,17 @@ push one at a time. Update this file when an item is done or changes.
       the rest of truekeys' `[native]` on-foot actions (102 actions: Space,
       F, Mouse1, ..., the spare keys F16 to F24, the focus-mode two-key combo
       and the extra actions of each on-foot pad button falsekeys targets).
-      Tested: jump, punch swing, look behind, phone, map, rest, door; row 1
-      for 20+ actions. Open: the wheel (OPEN_WHEEL_MENU) and the radar
-      (REVEAL_HUD) also need truekeys' hidden mappings of other input contexts
-      (`srclookup` hook); MELEE_ATTACK (F23), ACCURATE_AIM, TOGGLE_HOLSTER and
-      NEXT_CAMERA (V, row 1 but the camera view did not change) still need a
-      check; truekeys' weapon / aim layers and the generated menu keys are not
-      ported. See `MEMORY.md`, native key path for interactions and on-foot
-      native keys.
+      Then truekeys' hidden LB mappings (the `srclookup` walk hook, WHEELMAP):
+      the weapon wheel now stays open while Tab is held. Also truekeys'
+      `[native]` menu, map, shop and wheel-page actions (NATIVE_KEYS now 224:
+      W/S/A/D stick nav, arrows, Space accept, LCtrl back, Esc, Q/E tabs,
+      Y, PageUp/PageDown, C, V, M, R, F13, Delete and the wheel keys).
+      Tested: jump, punch swing, look behind, phone, map, rest, door; pause
+      menu navigation, accept, back, tabs, Photo Studio and Settings (arrows,
+      sliders); map tabs, 2D/3D view, blip focus, set destination, add marker;
+      wheel held open and closing on release; row 1 for 20+ actions. Open: the
+      radar / phone hold, focus combo, radio menu and keypad hidden mappings
+      of `srclookup` (only LB is watched); MELEE_ATTACK (F23), ACCURATE_AIM,
+      TOGGLE_HOLSTER and NEXT_CAMERA still need a check; a real shop was not
+      visited. See `MEMORY.md`, native key path for interactions, on-foot
+      native keys, weapon wheel hold and menu / map / shop native keys.

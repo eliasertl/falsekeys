@@ -51,6 +51,10 @@ const ALLOC: u32 = 0x04D9_C140;
 const LISTENERS_STALE: usize = 0x0AB7_B151;
 /// Frames the byte is set for after a change of sources, at most.
 const RELISTEN_FRAMES: u8 = 30;
+/// The wheel's native key (OPEN_WHEEL_MENU's key, 0x09) and the pad source of
+/// its hidden LB hold mapping.
+const WHEEL_KEY: u16 = 0x09;
+const WHEEL_SOURCE: u32 = 0x3008;
 /// The game's own input queue handler (truekeys' `push_key`).
 const PUSH_EVENT: u32 = 0x041C_94D0;
 /// The pad's Y button: source 0x3004 on the pad device (1). The "Y OPEN"
@@ -141,6 +145,13 @@ pub struct Native {
     pad_y_down: bool,
     /// Rebind events seen so far (for logs).
     rebinds: u32,
+    /// Hidden mappings outside the action table (the wheel's LB hold), caught
+    /// by the source lookup hook and rebound to the wheel key: (mapping, our
+    /// list).
+    hidden: Vec<(usize, usize)>,
+    /// Mapping and source-list pairs already looked at: a mapping the game
+    /// puts its own list back on is caught again and rebound again.
+    lookup_seen: Vec<(usize, usize)>,
 }
 
 impl Default for Native {
@@ -155,6 +166,8 @@ impl Default for Native {
             virt_down: Vec::new(),
             pad_y_down: false,
             rebinds: 0,
+            hidden: Vec::new(),
+            lookup_seen: Vec::new(),
         }
     }
 }
@@ -323,6 +336,87 @@ impl Native {
             } else {
                 self.relisten.min(2).saturating_sub(1)
             };
+        }
+    }
+
+    /// Rebinds hidden mappings the source lookup hook caught (truekeys'
+    /// slow_tick catch block, its WHEELMAP): the weapon wheel stays open
+    /// while a press mapping of its own input context holds, and that mapping
+    /// (binding 0x202B5, source LB 0x3008) is not in the player's action
+    /// table. LB-only mappings go to the wheel's native key, so a held wheel
+    /// key holds them too.
+    pub fn catch_hidden(&mut self, base: usize) {
+        let caught = hooks::take_caught();
+        if caught.is_empty() || base == 0 {
+            return;
+        }
+        unsafe {
+            for m in caught {
+                let binding = ((m + 0x18) as *const u32).read_unaligned();
+                let cur = ((m + 0x10) as *const usize).read_unaligned();
+                if self.hidden.iter().any(|&(mm, mine)| mm == m && mine == cur)
+                    || self.lookup_seen.contains(&(m, cur))
+                {
+                    continue;
+                }
+                if self.lookup_seen.len() < 256 {
+                    self.lookup_seen.push((m, cur));
+                }
+                let mut srcs = Vec::new();
+                let mut thirds = Vec::new();
+                let mut count = 0usize;
+                if ptr_ok(cur) {
+                    count = ((cur + 4) as *const u32).read_unaligned() as usize;
+                    let entries = ((cur + 8) as *const usize).read_unaligned();
+                    if count > 0 && count <= 8 && ptr_ok(entries) {
+                        for i in 0..count {
+                            srcs.push(((entries + 12 * i) as *const u32).read_unaligned());
+                            thirds.push(((entries + 12 * i + 8) as *const u32).read_unaligned());
+                        }
+                    }
+                }
+                let only_lb = !srcs.is_empty() && srcs.iter().all(|&s| s == WHEEL_SOURCE);
+                if !only_lb || count > 4 {
+                    log::line(&format!(
+                        "native: hidden mapping {m:#x} binding {binding:x} sources {srcs:x?}: left alone"
+                    ));
+                    continue;
+                }
+                let key = (WHEEL_KEY, WHEEL_KEY, thirds);
+                let list = match self.lists.get(&key) {
+                    Some(&list) => list,
+                    None => {
+                        let alloc_fn: unsafe extern "system" fn(usize, usize) -> usize =
+                            core::mem::transmute(base + ALLOC as usize);
+                        let list = alloc_fn(8, 0x10 + 12 * count + 4);
+                        if !ptr_ok(list) {
+                            continue;
+                        }
+                        (list as *mut u32).write_unaligned(count as u32);
+                        ((list + 4) as *mut u32).write_unaligned(count as u32);
+                        ((list + 8) as *mut usize).write_unaligned(list + 0x10);
+                        for (i, &third) in key.2.iter().enumerate() {
+                            ((list + 0x10 + 12 * i) as *mut [u32; 3])
+                                .write_unaligned([u32::from(WHEEL_KEY), 0xF000, third]);
+                        }
+                        self.lists.insert(key, list);
+                        list
+                    }
+                };
+                ((m + 0x10) as *mut usize).write_unaligned(list);
+                if let Some(entry) = self.hidden.iter_mut().find(|(mm, _)| *mm == m) {
+                    entry.1 = list;
+                } else {
+                    self.hidden.push((m, list));
+                }
+                let mark: unsafe extern "system" fn(usize) =
+                    core::mem::transmute(base + MARK_ROUTING_DIRTY as usize);
+                mark(base + MAPPER as usize);
+                self.relisten = RELISTEN_FRAMES;
+                log::line(&format!(
+                    "native: WHEELMAP mapping {m:#x} binding {binding:x} sources {srcs:x?}: rebound to key {WHEEL_KEY:#x}"
+                ));
+            }
         }
     }
 }

@@ -172,6 +172,138 @@ const NATIVE_KEYS: &[(&str, u16, u16)] = &[
     ("SCRIPT_PAD_DOWN", 0x28, 0),
     // Focus mode: Caps Lock and F14 held together (the pad's L3 + R3)
     ("SPECIAL_ABILITY", 0x14, 0x7D),
+    // --- Menus, map and shop: truekeys' [native] menu block (the manual lines
+    // and the generated [menu] lines), one key per action as there.
+    // W / S / A / D: the menu's left stick
+    ("GAME_MENU_STICK_UP", 0x57, 0),
+    ("FRONTEND_NAV_UP", 0x57, 0),
+    ("GAME_MENU_STICK_DOWN", 0x53, 0),
+    ("FRONTEND_NAV_DOWN", 0x53, 0),
+    ("GAME_MENU_STICK_LEFT", 0x41, 0),
+    ("FRONTEND_NAV_LEFT", 0x41, 0),
+    ("SHOP_MENU_STICK_LEFT", 0x41, 0),
+    ("SHOP_MENU_LEFT", 0x41, 0),
+    ("GAME_MENU_STICK_RIGHT", 0x44, 0),
+    ("FRONTEND_NAV_RIGHT", 0x44, 0),
+    ("SHOP_MENU_STICK_RIGHT", 0x44, 0),
+    ("SHOP_MENU_RIGHT", 0x44, 0),
+    // Esc: pause menu and feed message; Space: accept; Left Ctrl: back
+    ("FRONTEND_PAUSE", 0x1B, 0),
+    ("FEED_MESSAGE_START", 0x1B, 0),
+    ("FRONTEND_ACCEPT", 0x20, 0),
+    ("GAME_MENU_ACCEPT", 0x20, 0),
+    ("FRONTEND_RDOWN", 0x20, 0),
+    ("SKIP_CUTSCENE", 0x20, 0),
+    ("MAP_MENU_ACCEPT", 0x20, 0),
+    ("FEED_MESSAGE_ACCEPT", 0x20, 0),
+    ("PHONE_NOTIFICATION_ACCEPT", 0x20, 0),
+    ("FRONTEND_CANCEL", 0xA2, 0),
+    ("GAME_MENU_CANCEL", 0xA2, 0),
+    ("FRONTEND_RRIGHT", 0xA2, 0),
+    ("MAP_MENU_CANCEL", 0xA2, 0),
+    ("SHOP_BOUNTY", 0xA2, 0),
+    ("FEED_MESSAGE_BACK", 0xA2, 0),
+    ("PHONE_NOTIFICATION_REJECT", 0xA2, 0),
+    // F13: LB (tab left); E: RB (tab right); R: X (option); Delete
+    ("FRONTEND_LB", 0x7C, 0),
+    ("GAME_MENU_TAB_LEFT", 0x7C, 0),
+    ("GAME_MENU_TAB_LEFT_ALT", 0x7C, 0),
+    ("FRONTEND_RB", 0x45, 0),
+    ("GAME_MENU_TAB_RIGHT", 0x45, 0),
+    ("FRONTEND_SOCIAL_CLUB_SECONDARY", 0x45, 0),
+    ("GAME_MENU_TAB_RIGHT_ALT", 0x45, 0),
+    ("FRONTEND_X", 0x52, 0),
+    ("FRONTEND_RLEFT", 0x52, 0),
+    ("GAME_MENU_OPTION", 0x52, 0),
+    ("FRONTEND_PHOTO_MODE", 0x52, 0),
+    ("MAP_MENU_OPTION", 0x52, 0),
+    ("SHOP_SPECIAL", 0x52, 0),
+    ("FEED_MESSAGE_X", 0x52, 0),
+    ("POI_CARD_SWAP", 0x52, 0),
+    ("FRONTEND_DELETE", 0x2E, 0),
+    // Arrow keys: the menu items, map navigation and amount sliders
+    ("FRONTEND_UP", 0x26, 0),
+    ("FRONTEND_MAP_NAV_UP", 0x26, 0),
+    ("GAME_MENU_UP", 0x26, 0),
+    ("GAME_MENU_UP_ALT", 0x26, 0),
+    ("FRONTEND_DOWN", 0x28, 0),
+    ("FRONTEND_MAP_NAV_DOWN", 0x28, 0),
+    ("GAME_MENU_DOWN", 0x28, 0),
+    ("GAME_MENU_DOWN_ALT", 0x28, 0),
+    ("FRONTEND_LEFT", 0x25, 0),
+    ("FRONTEND_LEADERBOARD", 0x25, 0),
+    ("FRONTEND_MAP_NAV_LEFT", 0x25, 0),
+    ("GAME_MENU_LEFT", 0x25, 0),
+    ("GAME_MENU_DECREASE_AMOUNT", 0x25, 0),
+    ("GAME_MENU_DECREASE_SLIDER", 0x25, 0),
+    ("DOCUMENT_PAGE_NEXT", 0x25, 0),
+    ("MAP_MENU_LEFT", 0x25, 0),
+    ("GAME_MENU_LEFT_ALT", 0x25, 0),
+    ("FRONTEND_RIGHT", 0x27, 0),
+    ("FRONTEND_MAP_NAV_RIGHT", 0x27, 0),
+    ("GAME_MENU_RIGHT", 0x27, 0),
+    ("GAME_MENU_INCREASE_AMOUNT", 0x27, 0),
+    ("GAME_MENU_INCREASE_SLIDER", 0x27, 0),
+    ("DOCUMENT_PAGE_PREV", 0x27, 0),
+    ("MAP_MENU_RIGHT", 0x27, 0),
+    ("SHOP_SELL", 0x27, 0),
+    ("GAME_MENU_RIGHT_ALT", 0x27, 0),
+    ("HUD_CARD_NEXT", 0x27, 0),
+    // Y: the pad's Y (extra option, POI, buy, feed message)
+    ("FRONTEND_RUP", 0x59, 0),
+    ("FRONTEND_Y", 0x59, 0),
+    ("GAME_MENU_EXTRA_OPTION", 0x59, 0),
+    ("MAP_MENU_EXTRA_OPTION", 0x59, 0),
+    ("MAP_POI", 0x59, 0),
+    ("POI_CARD_CONTEXTUAL", 0x59, 0),
+    ("SHOP_BUY", 0x59, 0),
+    ("FEED_MESSAGE_Y", 0x59, 0),
+    // Page Up / Page Down: the secondary tabs and the shop's currency
+    ("FRONTEND_LT", 0x21, 0),
+    ("GAME_MENU_TAB_LEFT_SECONDARY", 0x21, 0),
+    ("FRONTEND_RT", 0x22, 0),
+    ("GAME_MENU_TAB_RIGHT_SECONDARY", 0x22, 0),
+    ("SHOP_CHANGE_CURRENCY", 0x22, 0),
+    // Stick clicks, map view and the map / social club keys
+    ("FRONTEND_LS", 0x43, 0),
+    ("GAME_MENU_LS", 0x43, 0),
+    ("MAP_MENU_LS", 0x43, 0),
+    ("FRONTEND_RS", 0x56, 0),
+    ("GAME_MENU_RS", 0x56, 0),
+    ("MAP_MENU_RS", 0x56, 0),
+    ("HUD_STATS_PAGE_NEXT", 0x56, 0),
+    ("FRONTEND_SOCIAL_CLUB", 0x4D, 0),
+    ("FRONTEND_SELECT", 0x4D, 0),
+    ("GAME_MENU_SELECT", 0x4D, 0),
+    ("MAP_MENU_SELECT", 0x4D, 0),
+    ("FEED_INTERACT", 0x4D, 0),
+    // --- Weapon wheel page: truekeys' generated [wheel] lines
+    ("RADIAL_MENU_SLOT_NAV_NEXT", 0x45, 0),
+    ("HUD_QUICK_SELECT_AUDIO_TRACK_SKIP", 0x45, 0),
+    ("RADIAL_MENU_SLOT_NAV_PREV", 0x51, 0),
+    ("HUD_QUICK_SELECT_AUDIO_TRACK_REVERSE", 0x51, 0),
+    ("RADIAL_MENU_SHORTCUT_RUP", 0x46, 0),
+    ("HUD_QUICK_SELECT_AUDIO_VOLUME_CYCLE", 0x46, 0),
+    ("RADIAL_MENU_SHORTCUT_RDOWN", 0x01, 0),
+    ("HUD_QUICK_SELECT_ENTER_MODIFY_MODE", 0x01, 0),
+    ("HUD_QUICK_SELECT_CHANGE_AMMO", 0x01, 0),
+    ("RADIAL_MENU_SHORTCUT_RLEFT", 0x52, 0),
+    ("HUD_QUICK_SELECT_STOW_TARGET", 0x52, 0),
+    ("RADIAL_MENU_SHORTCUT_RRIGHT", 0xA2, 0),
+    ("HUD_QUICK_SELECT_QUICK_USE_RRIGHT", 0xA2, 0),
+    ("HUD_QUICK_SELECT_EXIT_MODIFY_MODE", 0xA2, 0),
+    ("HUD_QUICK_SELECT_DROP_TARGET", 0xA2, 0),
+    ("HUD_QUICK_SELECT_DROP_TARGET_LOOT", 0xA2, 0),
+    ("HUD_QUICK_SELECT_AUDIO_VOLUME_INCREASE", 0x02, 0),
+    ("HUD_QUICK_SELECT_TOGGLE_FLASHLIGHT", 0x26, 0),
+    ("HUD_QUICK_SELECT_AUDIO_UP", 0x26, 0),
+    ("HUD_QUICK_SELECT_TOGGLE_STATS", 0xA0, 0),
+    ("HUD_QUICK_SELECT_TRAY_LEFT", 0x25, 0),
+    ("HUD_QUICK_SELECT_TRAY_RIGHT", 0x27, 0),
+    ("HUD_QUICK_SELECT_AUDIO_DOWN", 0x28, 0),
+    ("HUD_QUICK_SELECT_AUDIO_PLAY_PAUSE", 0x43, 0),
+    ("HUD_QUICK_SELECT_TOGGLE_STATS_ALT", 0x43, 0),
+    ("HUD_QUICK_SELECT_AUDIO_VOLUME_DECREASE", 0x09, 0),
 ];
 
 /// Native actions whose prompts listen on the pad's Y button itself: while any
@@ -290,10 +422,11 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
+        if installed.lookup { "on" } else { "OFF" },
     ));
     for note in notes {
         log::line(&format!("hooks: {note}"));
@@ -317,7 +450,7 @@ fn start() -> Result<(), String> {
         }
     }
     log::line(&format!(
-        "input: native keys for {} on-foot action(s)",
+        "input: native keys for {} action(s)",
         native_want.len()
     ));
     if !native_missing.is_empty() {
@@ -589,6 +722,7 @@ fn tick() {
         }
         values.remove(&id);
     }
+    state.native.catch_hidden(base);
     state.native.apply(base, &state.native_want);
     native::push_keys(base, &mut state.native, held_native, pad_y);
 

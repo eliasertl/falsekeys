@@ -56,6 +56,19 @@ const HOLD_WATCH_CALL: u32 = 0x04FA_545A;
 const INPUT_UPDATE: u32 = 0x041C_B8E0;
 const INPUT_UPDATE_CALL: u32 = 0x0223_303A;
 
+/// The input mapper's source lookup (`0x05091FF0(table, out, &key)`). Ported
+/// from truekeys' `srclookup.rs`: the mapper's walk over a context's mappings
+/// calls it for each mapping's sources with the mapping slot in r12. The call
+/// sites pass straight through; lookups of LB (0x3008) from the mapping walk
+/// record the mapping, so native.rs can rebind it to the wheel's key.
+const SOURCE_LOOKUP: u32 = 0x0509_1FF0;
+const SOURCE_LOOKUP_CALLS: [u32; 12] = [
+    0x001D_688A, 0x001D_694B, 0x00EE_B022, 0x00EE_B14C, 0x00EE_B209, 0x010E_6C5A, 0x01B7_ED1F, 0x041C_BBFA,
+    0x041C_BD28, 0x041C_C9D5, 0x041C_CA84, 0x054C_F830,
+];
+/// The weapon wheel's LB source.
+const WATCH_LB: u32 = 0x3008;
+
 /// Actions in the game's table (ids index the counters).
 pub const ACTIONS: usize = 0x35a;
 pub const SLOTS: usize = 64;
@@ -267,6 +280,68 @@ unsafe extern "system" fn digital_press(action: *const u8) -> bool {
     }
 }
 
+// --- Hidden mapping walk (truekeys srclookup.rs) --------------------------------------------
+
+type Lookup = unsafe extern "system" fn(*mut u8, *mut u8, *const u32) -> u64;
+
+/// Entered from the game's `call 0x145091FF0`: the caller's r12 and the return
+/// address go to `source_lookup` as 2nd and 4th argument.
+#[unsafe(naked)]
+unsafe extern "system" fn lookup_thunk(_: *mut u8, _: *mut u8, _: *const u32) -> u64 {
+    core::arch::naked_asm!(
+        "mov [rip + {r12}], r12",
+        "mov r9, [rsp]",
+        "jmp {lookup}",
+        r12 = sym CALLER_R12,
+        lookup = sym source_lookup,
+    );
+}
+
+/// The caller's r12 at the last lookup (at 0x1401D688A the current mapping's slot).
+static CALLER_R12: AtomicUsize = AtomicUsize::new(0);
+const CAUGHT_MAX: usize = 16;
+#[allow(clippy::declare_interior_mutable_const)]
+const CU: AtomicUsize = AtomicUsize::new(0);
+/// Mappings seen holding LB at the mapping walk's sites (distinct).
+static CAUGHT: [AtomicUsize; CAUGHT_MAX] = [CU; CAUGHT_MAX];
+
+unsafe extern "system" fn source_lookup(table: *mut u8, out: *mut u8, key: *const u32, ret: usize) -> u64 {
+    let base = BASE.load(Ordering::Relaxed);
+    if !key.is_null() && key.read_unaligned() == WATCH_LB {
+        // The call site: the return address minus the 5-byte call.
+        let site = ret.wrapping_sub(base).wrapping_sub(5) as u32;
+        if site == 0x001D_688A || site == 0x001D_694B {
+            let slot = CALLER_R12.load(Ordering::Relaxed);
+            if slot > 0x10000 && slot & 7 == 0 {
+                let mapping = (slot as *const usize).read_unaligned();
+                if mapping > 0x10000 && mapping & 7 == 0 {
+                    for m in &CAUGHT {
+                        match m.compare_exchange(0, mapping, Ordering::AcqRel, Ordering::Relaxed) {
+                            Ok(_) => break,
+                            Err(cur) if cur == mapping => break,
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let original: Lookup = core::mem::transmute(base + SOURCE_LOOKUP as usize);
+    original(table, out, key)
+}
+
+/// The LB mappings caught since the last call, cleared.
+pub fn take_caught() -> Vec<usize> {
+    let mut out = Vec::new();
+    for m in &CAUGHT {
+        let v = m.swap(0, Ordering::AcqRel);
+        if v != 0 {
+            out.push(v);
+        }
+    }
+    out
+}
+
 // --- Per-frame step ------------------------------------------------------------------------
 
 static FRAME_HOOK: AtomicUsize = AtomicUsize::new(0);
@@ -472,6 +547,7 @@ pub struct Installed {
     pub rows: bool,
     pub digital: bool,
     pub input: bool,
+    pub lookup: bool,
 }
 
 /// Installs the action-value, pressed-bit and input-update hooks. Each group
@@ -530,6 +606,14 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         original_rva: INPUT_UPDATE,
         replacement: input_update as *const c_void,
     }];
+    let lookup_sites: Vec<CallSite> = SOURCE_LOOKUP_CALLS
+        .iter()
+        .map(|&call_rva| CallSite {
+            call_rva,
+            original_rva: SOURCE_LOOKUP,
+            replacement: lookup_thunk as *const c_void,
+        })
+        .collect();
 
     unsafe {
         match status(redirect_with_tail_jumps(base, size, &row_sites, &[])) {
@@ -543,6 +627,10 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         match status(redirect_with_tail_jumps(base, size, &input, &[])) {
             Ok(()) => done.input = true,
             Err(e) => notes.push(format!("input update hook (per-frame step): {e}")),
+        }
+        match status(redirect_with_tail_jumps(base, size, &lookup_sites, &[])) {
+            Ok(()) => done.lookup = true,
+            Err(e) => notes.push(format!("hidden mapping walk hook (weapon wheel hold): {e}")),
         }
     }
     done

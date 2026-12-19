@@ -454,6 +454,63 @@ tested piece of work.
   test. While the phone is open the on-foot mappings are inactive (row 0);
   close it with pad B (0x3005 on pad device 1).
 
+## Weapon wheel hold, menu / map / shop native keys (2026-12-19)
+
+- `crates/runtime/src/hooks.rs`: ported truekeys' `srclookup.rs`. The 12 call
+  sites of the input mapper's source lookup (`0x05091FF0(table, out, &key)`)
+  are redirected through a naked thunk that stores the caller's r12 in
+  `CALLER_R12` and passes the return address as 4th argument. `source_lookup`
+  catches lookups of LB (`0x3008`) from the mapping walk's sites `0x1D688A`
+  and `0x1D694B`, reads the mapping pointer from the caller's r12 slot and
+  records it in a 16-slot static list; `take_caught()` drains the list. The
+  hook stays installed (new hidden mappings appear while loading into the
+  world and when the wheel opens). `Installed.lookup` and the log line
+  `hidden mapping walk on` report it.
+- `crates/runtime/src/native.rs`: `Native::catch_hidden(base)` runs each frame
+  from the tick before `apply`. For each caught mapping it reads the binding
+  (`m+0x18`) and the source list (`m+0x10`); LB-only lists (count <= 4) are
+  rebound to the wheel key `0x09` (OPEN_WHEEL_MENU's key) with the same list
+  cache and allocator as the action lists, `m+0x10` is repointed, routing is
+  marked dirty (`0x01BA5250`) and the listeners are marked stale for 30
+  frames. Log: `native: WHEELMAP mapping ... binding ... sources [3008]:
+  rebound to key 0x9`; non-LB lists are logged once as `left alone`.
+- `crates/runtime/src/input.rs`: `NATIVE_KEYS` grew from 102 to 224 actions:
+  truekeys' `[native]` menu block (manual lines W/S/A/D for the menu left
+  stick, Esc pause, Space accept, LCtrl back, F13 LB, E RB, R X, Delete; and
+  the generated `[menu]` lines: arrows, Y, PageUp/PageDown, C, V, M, E, R,
+  F13, Space, LCtrl, Esc) plus the generated `[wheel]` lines (Q/E, F, Mouse1,
+  R, LCtrl, Mouse2, Up, LShift, Left, Right, Down, C, Tab). One key per
+  action, no action twice. Log now `input: native keys for 224 action(s)`; all
+  224 names resolve in this build's table.
+- Tested in the real game (pid 18364, log shows `hidden mapping walk on`,
+  `input: native keys for 224 action(s)`, 38 `WHEELMAP ... rebound to key
+  0x9` lines, no errors):
+  - Wheel: holding Tab keeps the weapon wheel open (screenshot at ~1 s into
+    the hold shows the full wheel); releasing Tab closes it.
+  - Pause menu: Esc opens the list (Map, Game, Store, Help, Photo Studio,
+    Settings); W/S move the selection; Enter accepts (opened the Game page,
+    dismissed the Store's NO NETWORK dialog, answered YES on the Photo Studio
+    exit prompt); Esc closes; Left Ctrl backs out (Photo Studio exit prompt);
+    Q/E switch tabs (Photo Studio CAMERA / EFFECTS; Settings CONTROL SCHEME /
+    CONTROLLER). Photo Studio and Settings use the D-pad actions: Down moved
+    Speed -> Grid, Right switched Grid to On. The pause list itself only
+    moves on the stick actions (W/S); the D-pad FRONTEND_DOWN reads row 1 but
+    does not move the list (truekeys maps it the same way).
+  - Map: M opens it; Q/E switch tabs (MAP / BRIEF); V toggles 2D / 3D view;
+    arrows move the legend / blip focus (Down changed the legend category,
+    Right focused a story blip and panned the map to it); Enter set a
+    destination (prompt changed to REMOVE DESTINATION); R added a marker pin
+    next to the player; Esc closes.
+  - Phone: N opens it, Left Ctrl closes it.
+  - On foot still works: Space jumps, left click, and the earlier keys
+    (shared keys gained extra actions only in menu contexts).
+  - Not tested: a shop (not visited), PageUp/PageDown, Y extra option,
+    Delete, R option in a regular list, wheel item navigation (Q/E inside the
+    wheel did not visibly change the hovered slot) and phone list navigation.
+  - Left open: the other hidden mappings of truekeys' srclookup (radar hold,
+    phone hold, focus combo L3+R3, radio menu, keypad) stay unported; only LB
+    is watched and rebound.
+
 ## Test log
 
 ### 2026-12-19: multiple keys per action
