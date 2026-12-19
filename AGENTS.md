@@ -22,7 +22,8 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 **VODKA** launcher (https://github.com/skuza-oss/vodka).
 
 - A native Rust DLL, loaded by VODKA from its `mods` folder, handles keyboard
-  and mouse input and the game's control actions. (Skeleton only so far.)
+  and mouse input and the game's control actions (core action pipeline in
+  place; camera, menus, map, wheel and minigames come later).
 - A VISE Luau script (https://github.com/letilav0/VISE, required) draws the
   **Keybinds** page inside VISE's shared **Mods** menu with VISE's UI kit
   (`scripts/lib/ui_kit.luau`).
@@ -34,8 +35,8 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 | Path | Contents |
 | --- | --- |
 | `Cargo.toml` | Rust workspace (`crates/controls`, `crates/runtime`). |
-| `crates/runtime` | The DLL (`falsekeys.dll`, crate `falsekeys-runtime`). On load it starts a background thread, writes its log, reads/creates `keybinds.json`, and serves the status bridge. |
-| `crates/controls` | Platform-independent logic with unit tests: JSON reader/writer, `keybinds.json` settings, bridge payloads. Input handling comes here later. |
+| `crates/runtime` | The DLL (`falsekeys.dll`, crate `falsekeys-runtime`). On load it starts a background thread, writes its log, reads/creates `keybinds.json`, serves the status bridge, turns VODKA's keyboard mode off, finds the game image and hooks its action rows and input update to send game actions. |
+| `crates/controls` | Platform-independent logic with unit tests: JSON reader/writer, `keybinds.json` settings, bridge payloads, action-to-game-action mapping, key name mapping, VODKA `bindings.ini` handling. |
 | `lua/falsekeys.luau` | The VISE Luau script: registers the `Keybinds` page in the Mods menu. Requires VISE's `ui_kit` library. |
 | `NOTICE`, `LICENSE` | GPL-3.0-only license and the truekeys/VISE credit notes. |
 

@@ -225,7 +225,87 @@ tested piece of work.
   falsekeys-controls` 27 passed, `cargo test -p falsekeys-runtime` 2 passed,
   release build OK.
 
+## Input handling (2026-12-19)
+
+- `crates/controls/src/keymap.rs`: lua key names (`Left Click`, `Wheel Up`,
+  `Left Shift`, `Num 8`, `Left Arrow`, punctuation) to Windows virtual-key
+  and mouse codes. Wheel up/down use 0x100/0x101. `game_actions.rs`: each
+  falsekeys action id to the game `INPUT_*` names/values of truekeys'
+  `config/truekeys.ini` (including the `@LS_*`, `@STEER_*`, `@PITCH_*`,
+  `@ROLL_*` groups and the per-key `bike_lean` values). `input.rs` compiles
+  the active profile to per-key bindings and notes unknown key names and
+  action ids with no mapping yet. `vodka.rs`: checks and edits VODKA's
+  `bindings.ini` (`Enabled = 0  # falsekeys; before: Enabled = 1`).
+- `crates/runtime/src/win.rs`: raw kernel32/user32 FFI (`VirtualProtect`,
+  `VirtualQuery`, `FlushInstructionCache`, `GetAsyncKeyState`,
+  `GetForegroundWindow`, window subclassing for the mouse wheel,
+  `GetTickCount64`).
+- `game.rs`: finds the game image and checks MZ + PE time stamp `0x6af783d4`
+  + `SizeOfImage` `0xb06d000`. VODKA does not map the game at its preferred
+  base `0x140000000` (that address is a zeroed private mapping); it maps the
+  game as a module `larp-image-<hash>.dll` at a random base (this run
+  `0x7ffe96ab0000`). The module header page is `PAGE_READONLY` (0x02); the
+  first scan skipped it because it only accepted protect values with the
+  0xF0 bits set and logged `game image not found in this process; waiting`.
+  The scan now accepts any committed readable page. The DLL thread starts
+  before VODKA maps the game image, so the first check fails and the
+  heartbeat finds it.
+- `hooks.rs` and `input.rs`: adapted truekeys hooks (credit in `NOTICE`):
+  action value rows (`ROW_READ_CURRENT 0x04db8656`, `ROW_READ_PREVIOUS
+  0x0501bd26`), action value history (5 sites), pressed bit
+  (`DIGITAL_PRESS 0x007ccb90`, 39 calls, hold-watch call, 2 tail jumps),
+  input update call (`0x0223303a` -> `0x041cb8e0`), action row read
+  (`0x04db8680`), reach stubs, and the action table check (`ACTION_HASH_TABLE
+  0x06191240`, index `0x33` = `INPUT_ATTACK`). Each frame (`INPUT_UPDATE`) it
+  reads the game keyboard table (`KEYBOARD_STATE 0x09ab17e8`,
+  `KEYBOARD_CURRENT 0x09ab1ae8`), mouse buttons via `GetAsyncKeyState` when
+  the foreground window is ours, and wheel events from the window subclass;
+  then publishes the driven action states with history. `ID_<hex>` action
+  names resolve by index (fixed `ID_34B` / `OPEN_WHEEL_MENU` sending, which
+  was reported as not in the table before).
+- `bridge.rs`: at startup turns VODKA mode off if it is on (logs that one
+  restart is needed), syncs bindings with `keybinds.json` and starts input;
+  retries input start every heartbeat and resyncs on live rebind/reset/
+  profile commands. Unmapped actions left for later: pressure_meter,
+  car_radio_menu, radio_menu_hold, weapon_slot_1..9, map_zoom_in/out,
+  map_waypoint, radio_tabs (need truekeys native keys or weapon equip).
+- Tests: `cargo test -p falsekeys-controls` 38 passed, `cargo test -p
+  falsekeys-runtime` 4 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: input handling
+
+- First run with the new DLL: `falsekeys.log` showed `vodka: its own keyboard
+  mode was on; switched off in D:\Other\Grand Theft Auto VI\game\bindings.ini
+  (Enabled = 0): restart the game once for it to apply`, then
+  `input: game image not found in this process; waiting` (header page was
+  PAGE_READONLY, see above). External inspection of the process modules
+  showed the game as `larp-image-b99f876b74d4a77f.dll` at `0x7ffe96ab0000`
+  with MZ, stamp `0x6af783d4`, size `0xb06d000` and the action hash table at
+  `base+0x06191240` (`index 0x33` = `0x07ce1e61`).
+- After the scan fix and a restart: log showed `vodka: its own keyboard mode is
+  off (D:\Other\Grand Theft Auto VI\game\bindings.ini)` (bindings.ini stays
+  `Enabled = 0`), hook lines for out-of-reach stubs, `hooks: action values on,
+  pressed bit on, input update on (base 0x7ffe96ab0000)`, `input: profile
+  'Profile 1' -> 145 key(s), 525 game action target(s)`, `input: controls
+  started (858 keys in the action table)`, later `input: mouse wheel listener
+  installed on the game window`. VODKA mode off means menu mouse clicks no
+  longer pass; Enter at the Account Picker with `.local/holdkey.py 0.35 enter`
+  reached gameplay. `vise.log` still has `falsekeys: Keybinds page
+  registered`; no errors.
+- In gameplay: holding W for 1.5 s moved the player forward to the wall
+  (`before_w.jpg`, `after_w.jpg`); holding D for 1.2 s strafed right along
+  the counter (`before_d.jpg`, `after_d.jpg`); holding Left Click brought up
+  the fists/combat stance (`punch1.jpg`, `punch2.jpg`). Right Click did not
+  show a clear aim change unarmed. Not tested: vehicles, weapons, wheel,
+  rebinding while input runs, mouse wheel effect in game.
+- Final build with `ID_34B` resolve fix (`runtime` 4 tests passed): log has no
+  `ID_34B`/not-in-table warning and reports 526 game action targets; VODKA
+  mode still off. After loading, W moved the player to the balcony door
+  (`fw_before.jpg`, `fw_after_w.jpg`) and Left Click raised the fist
+  (`fw_after_click.jpg`).
+
 
 ### 2026-12-19: full action table
 
