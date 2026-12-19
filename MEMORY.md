@@ -272,7 +272,54 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 38 passed, `cargo test -p
   falsekeys-runtime` 4 passed, release build OK.
 
+## Keybinds menu shortcut (2026-12-19)
+
+- `crates/controls/src/actions.rs`: added `open_keybinds` (label `Open
+  Keybinds Menu`, default `F12`) under Settings, so the table has 152 actions.
+  It is a falsekeys shortcut, not a game action: `controls/input.rs` skips it
+  when compiling game bindings, so the runtime log no longer lists it as
+  unmapped and it sends nothing to the game.
+- Existing `keybinds.json` files: `Settings::add_missing_defaults()` adds the
+  defaults of actions that are not in a profile yet, keeping entries that
+  exist (including empty lists). `bridge.rs` calls it after loading a valid
+  file, writes `keybinds.json` when anything was added and logs `settings:
+  added default keys for N new action(s) in ...`.
+- `lua/falsekeys.luau`: Settings tab has a `Keybinds` group with the
+  `Open Keybinds Menu` row (rebindable; Delete resets it) and `Reset Keybinds
+  to Defaults`, then Profiles, About and Defaults. `build_rows` now renders
+  tab groups on Settings too instead of skipping them. The tick checks the
+  active profile's `open_keybinds` key with `vise.input.just_pressed` and
+  calls `UI.toggle_open(page)`; while a rebind capture is pending the shortcut
+  is ignored. Pressing the key opens the Keybinds page directly (without F10,
+  Esc, Enter) and pressing it again closes it to gameplay.
+- Tests: `cargo test -p falsekeys-controls` 39 passed, `cargo test -p
+  falsekeys-runtime` 4 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: Keybinds menu shortcut
+
+- Restarted the game from VODKA with the new DLL and script (pid 31240).
+  `falsekeys.log`: `settings: added default keys for 1 new action(s) in
+  C:\Users\Elias\AppData\Local\falsekeys\keybinds.json`; `keybinds.json` now
+  has `"open_keybinds": ["F12"]`; the unmapped-actions log line still lists
+  only the 17 old actions (no `open_keybinds`); `input: controls started`.
+  `vise.log` has `falsekeys: Keybinds page registered`.
+- In gameplay, F12 opened the Keybinds page directly (`f12_open.png`,
+  `f12_open.jpg`). E switched tabs to On Foot and Settings; Settings showed
+  `KEYBINDS`, `Open Keybinds Menu  F12`, `Reset Keybinds to Defaults  Reset`,
+  then Profiles and About (`f12_settings.jpg`). F12 closed the page to
+  gameplay (`f12_closed.jpg`) and reopened it on Settings (`f12_reopen.jpg`).
+- Rebound `Open Keybinds Menu` with Enter -> F11: capture showed `Rebind Open
+  Keybind...` and `Press a key...` (`f12_capture.jpg`), log
+  `settings: rebind open_keybinds -> F11 in 'Profile 1' (from screen, seq 27)`,
+  row showed `F11` (`f12_rebound.jpg`). F12 then did nothing; F11 closed
+  (`f11_closed.jpg`) and reopened (`f11_reopen.jpg`). Enter -> Delete reset
+  it: log `settings: reset open_keybinds to defaults ... seq 28`,
+  `keybinds.json` back to `F12`, row showed `F12` (`f12_reset.jpg`), and F12
+  closed (`f12_final_closed.jpg`) and reopened the page (`f12_final_open.jpg`).
+- Not tested: the shortcut while the plugin is not running, and multiple
+  keys for `open_keybinds` (the page still binds one key).
 
 ### 2026-12-19: input handling
 

@@ -8,10 +8,12 @@ push one at a time. Update this file when an item is done or changes.
       read-only rows like `Move Left: A`; Settings shows the profile and
       plugin version.
 - [x] 2. **Action table and default bindings** — done:
-      `crates/controls/src/actions.rs` has 151 actions covering every binding
-      of truekeys' default `truekeys.ini` and control map (on foot, aiming,
-      weapon wheel, vehicles, bicycle, boat, aircraft, parachute, lockpicking
-      minigames, menus & map); the Keybinds page lists the same ids and groups.
+      `crates/controls/src/actions.rs` has 151 truekeys actions covering every
+      binding of truekeys' default `truekeys.ini` and control map (on foot,
+      aiming, weapon wheel, vehicles, bicycle, boat, aircraft, parachute,
+      lockpicking minigames, menus & map) plus the Settings shortcut
+      `open_keybinds` (default F12) that opens the Keybinds page; the Keybinds
+      page lists the same ids and groups.
 - [x] 3. **Port truekeys' input handling** — done for the core action
       pipeline: keyboard and mouse reading, sending the game's own control
       actions from `keybinds.json` (GPL-3.0, credit truekeys in `NOTICE`).
