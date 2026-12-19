@@ -18,8 +18,19 @@ crates/controls/src/actions.rs (the action ids, labels and default keys of
 truekeys' default truekeys.ini and docs control map: on foot, aiming, weapon
 wheel, vehicles, radio, bicycle, boat, aircraft, parachute, lockpicking
 minigames and menus & map) and the tab and group layout of the Keybinds page
-in lua/falsekeys.luau are adapted from truekeys' default key layouts. No
-truekeys code or game hooks are copied yet.
+in lua/falsekeys.luau are adapted from truekeys' default key layouts.
+crates/controls/src/game_actions.rs maps each action id to the game's own
+INPUT_ actions taken from truekeys' default truekeys.ini.
+crates/controls/src/vodka.rs (switching VODKA's own keyboard mode off with
+Enabled = 0) is adapted from truekeys' crates/controls/src/vodka.rs.
+crates/runtime/src/hooks.rs (call-site redirects, jump stubs, action row and
+pressed-bit hooks, and the per-frame step hook) and the keyboard table, name
+hash and per-frame key reading in crates/runtime/src/input.rs and
+game.rs are adapted from truekeys' crates/controls/src/hooks.rs,
+crates/host/src/{hook,hooks,keys,hash}.rs and the core of
+crates/controls/src/lib.rs. truekeys' camera, menus, weapon equip, pressure
+meter and minigame handling are not ported yet. All adapted files keep a
+GPL-3.0 note that says they come from truekeys.
 
 VISE
 ----

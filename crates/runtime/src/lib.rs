@@ -13,8 +13,12 @@
 
 mod bridge;
 mod data;
+mod game;
+mod hooks;
+mod input;
 mod log;
 mod time;
+mod win;
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, Ordering};

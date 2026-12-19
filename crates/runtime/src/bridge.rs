@@ -19,8 +19,9 @@ use std::time::Duration;
 use falsekeys_controls::rebind::{self, ProfileCommand, Rebind, Reset};
 use falsekeys_controls::settings::Settings;
 use falsekeys_controls::status::Status;
+use falsekeys_controls::vodka as vodka_cfg;
 
-use crate::{data, log, time};
+use crate::{data, input, log, time};
 
 /// DLL version written to logs and the bridge.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -57,6 +58,10 @@ pub fn run_forever() -> ! {
         settings_path.display()
     ));
 
+    check_vodka();
+    input::sync_settings(&settings);
+    input::try_start();
+
     // Commands left in VISE's storage from an earlier session must not be
     // applied again: start after their sequence numbers.
     let mut last_rebind_seq = current_rebind_seq(&storage);
@@ -75,6 +80,12 @@ pub fn run_forever() -> ! {
             &mut settings,
             &mut last_error,
         );
+        if changed {
+            input::sync_settings(&settings);
+        }
+        if ticks % HEARTBEAT_TICKS == 0 {
+            input::try_start();
+        }
         if changed || ticks % HEARTBEAT_TICKS == 0 {
             seq = seq.wrapping_add(1);
             let status = Status {
@@ -91,6 +102,47 @@ pub fn run_forever() -> ! {
         }
         ticks = ticks.wrapping_add(1);
         std::thread::sleep(POLL);
+    }
+}
+
+/// Switches VODKA's own keyboard mode off when the launcher's bindings file
+/// still has it on. VODKA reads the file before the game starts, so a change
+/// takes effect after one restart; the log says so.
+fn check_vodka() {
+    if std::env::var("LARP_MNK")
+        .ok()
+        .is_some_and(|v| vodka_cfg::flag(&v) == Some(false))
+    {
+        log::line("vodka: its own keyboard mode is off (LARP_MNK=0)");
+        return;
+    }
+    let Some(path) = std::env::var_os("LARP_MNK_BINDINGS") else {
+        log::line("vodka: no LARP_MNK_BINDINGS (not started by VODKA's launcher): keyboard mode not checked");
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let (found, new) = vodka_cfg::check_text(&text);
+    match found {
+        vodka_cfg::Found::Off => {
+            log::line(&format!("vodka: its own keyboard mode is off ({})", path.display()));
+        }
+        vodka_cfg::Found::SwitchedOff => {
+            let new = new.unwrap_or_default();
+            match data::write_atomic(&path, &new) {
+                Ok(()) => log::line(&format!(
+                    "vodka: its own keyboard mode was on; switched off in {} (Enabled = 0): restart the game once for it to apply",
+                    path.display()
+                )),
+                Err(err) => log::line(&format!(
+                    "vodka: its own keyboard mode is on and {} could not be written ({err}): put Enabled = 0 in it by hand",
+                    path.display()
+                )),
+            }
+        }
+        _ => {
+            log::line("vodka: its own keyboard mode is on");
+        }
     }
 }
 
