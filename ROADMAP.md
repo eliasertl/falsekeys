@@ -3,14 +3,12 @@
 Ordered future work. Items are small enough to build, test in the game and
 push one at a time. Update this file when an item is done or changes.
 
-1. **Full Keybinds screen (tabs and groups with action rows)** — the real
-   screen: tabs for Vehicles (General, Cars, Motorbikes, Aircraft, Boats), On
-   Foot (Movement, Actions, Combat, Camera), Menus & UI (Navigation, Map,
-   Weapon Wheel, Radio) and Settings; rows like `Move Left: A`. (Skeleton page
-   with title, profile line and empty area is done.)
-2. **Action table and default bindings** — port truekeys' action table and
-   default bindings (GPL-3.0, credit truekeys; keep license headers and notes
-   on copied/adapted files).
+1. **Full Keybinds screen (tabs and groups with action rows)** — done: tabs
+   Vehicles, On Foot, Menus & UI and Settings with groups and read-only rows
+   like `Move Left: A`; Settings shows the profile and plugin version.
+2. **Action table and default bindings** — the first action table (68 actions
+   with default keys) is in `crates/controls/src/actions.rs`; the full port of
+   truekeys' action table and bindings is still to do.
 3. **Port truekeys' input handling** — keyboard and mouse reading, sending the
    game's own control actions (GPL-3.0, credit truekeys).
 4. **Multiple keys per action** — one action can hold several keys (for

@@ -97,7 +97,52 @@ tested piece of work.
   (title, tab, row label).
 - No own hotkey was added; the page is opened from the shared Mods menu.
 
+## Action table and Keybinds screen (2026-12-19)
+
+- `crates/controls/src/actions.rs`: first action table, 68 actions (id, label,
+  default keys) adapted from truekeys' default layouts (credited in NOTICE).
+  Tabs and groups from ROADMAP item 1: Vehicles (General, Cars, Motorbikes,
+  Aircraft, Boats), On Foot (Movement, Actions, Combat, Camera), Menus & UI
+  (Navigation, Map, Weapon Wheel, Radio), Settings.
+- `Settings::default()` now gives `Profile 1` the default keys of every action.
+  `Settings::bindings_field()` encodes the active profile as
+  `action_id=Key1|Key2;...` (table order, actions with no key left out,
+  unknown profile ids appended).
+- The bridge `Status` has a new `bindings` field; `status.json` and the VISE
+  mailbox carry it. Both are still written every second.
+- `lua/falsekeys.luau`: four tabs with group headings and read-only rows
+  `Label  Key` (`Left Click + R` for several keys, `Unbound` when the action
+  has no key, `-` when the plugin is not running). Settings tab shows the
+  profile and `falsekeys <version>`. `on_open` rebuilds every tab (only the
+  shown tab was fresh at first; the other tabs showed `-`).
+- Tests: `cargo test -p falsekeys-controls` 15 passed, `cargo test -p
+  falsekeys-runtime` 2 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: action table and full Keybinds screen
+
+- Installed the new DLL and script, moved the old `keybinds.json` to
+  `keybinds.json.before-actions`, started the game from VODKA launcher
+  (pid 17572). `falsekeys.log`: `settings: created ... keybinds.json with
+  defaults`. `vise.log`: `falsekeys: Keybinds page registered`, no errors.
+- Opened with F10 (VODKA panel) -> Esc -> Enter -> F9 to hide the perf overlay.
+  Saw: title `KEYBINDS`, tabs `VEHICLES | ON FOOT | MENUS & UI | SETTINGS`,
+  `GENERAL` with `Exit Vehicle F`, `Accelerate W`, ..., `Headlights H`
+  (`step10_small.jpg`).
+- First opening showed `-` on the non-Vehicles tabs (stale rows built before
+  the first payload). Fixed `on_open` to rebuild all tabs and hot-reloaded the
+  script (`falsekeys: Keybinds page registered` again).
+- Re-opened and checked all tabs: Vehicles (General keys shown), On Foot
+  (Movement: W, S, A, D, Left Shift, Space, Left Ctrl), Menus & UI (Navigation:
+  arrows, Enter, Left Ctrl, Esc), Settings (Profile 1, falsekeys 0.1.0)
+  (`step13_small.jpg`, `step15_small.jpg`, `step18_small.jpg`). Tab key
+  switches tabs; Backspace twice closes to gameplay (`step19_small.jpg`).
+- Key taps from `sw.py key` were often missed by the game; a 0.25-0.3 s held
+  key through `.local/holdkey.py` worked every time. Recorded in
+  `AGENTS.local.md`.
+- Not tested: scroll position inside long groups, and the `Plugin not running`
+  rows of the new screen (the skeleton's message was tested on 2026-12-18).
 
 ### 2026-12-18: setup, skeleton build, first game test
 
