@@ -15,11 +15,11 @@ push one at a time. Update this file when an item is done or changes.
    example Attack = Left Click + R), in the data model and the screen.
 5. **Profiles** — Profile 1, Profile 2, and so on; each profile has its own
    bindings; the active profile is selected in the screen.
-6. **JSON settings file with live reload** — screen edits go through the
-   bridge to `keybinds.json`, the DLL reloads on change, and the screen shows
-   the new values.
-7. **Asking for a key press when rebinding** — picking a row waits for the
-   next key or mouse button and stores its name.
+6. **JSON settings file with live reload** — done for rebinds: the page sends
+   the request, the DLL writes `keybinds.json`, reloads it and shows the new
+   key. External edits to the file (outside the screen) are not watched yet.
+7. **Asking for a key press when rebinding** — done: picking a row waits for
+   the next key or mouse button; Backspace cancels.
 8. **Reset to defaults** — restore the default bindings of a row, a group, or
    all bindings.
 9. **Per-tab colored keymap picture** — each tab shows a keyboard and mouse

@@ -118,7 +118,50 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 15 passed, `cargo test -p
   falsekeys-runtime` 2 passed, release build OK.
 
+## Rebind rows (2026-12-19)
+
+- Reverse bridge (page -> DLL): the page cannot write files, so it saves
+  `vise.storage.set("rebind", "seq|action_id|Key Name")`. VISE stores it in
+  `%LOCALAPPDATA%\VODKA\scripts\.data\falsekeys.json` as
+  `{"rebind":"1|move_left|J"}`. The DLL polls that file every 250 ms
+  (`crates/runtime/src/bridge.rs`, `crates/controls/src/rebind.rs`). The `seq`
+  number stops a command from being applied twice; at startup the DLL starts
+  after the seq already in the file. On a new command the DLL sets the key on
+  the active profile, writes `keybinds.json`, reads it back as the live
+  settings, logs `settings: rebind <action> -> <key> ... (from screen, seq N)`
+  and publishes the status at once (no 1 second wait). A failed write restores
+  the previous settings and logs why.
+- Lua: action rows are now `UI.action` rows (selectable, `badge` shows the
+  keys). Picking a row sets pending capture, `Input.keyboard(false)` stops the
+  menu reading keys, and the tab shows `Rebind <label>  Press a key, Backspace
+  cancels` plus `Press a key...` on the row. Capture waits until all keys are
+  let go (so the selecting Enter is not captured), then scans Windows virtual
+  key codes 1..222 with `vise.input.just_pressed(vk)` every tick. Mouse buttons
+  1/2/4/5/6 map to Left Click, Right Click, Middle Click, Mouse 4, Mouse 5.
+  Backspace cancels; the wheel is not captured. Names use the key names in the
+  table (`Left Click`, `Left Arrow`, `Num 8`, ...). Closing the page cancels.
+- Tests: `cargo test -p falsekeys-controls` 21 passed, `cargo test -p
+  falsekeys-runtime` 2 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: editable rows and live rebind
+
+- Installed the new DLL and script, restarted the game through VODKA
+  (pid 9564). Opened Keybinds (F10, Esc, Enter, F9). On Foot tab, picked
+  `Move Left   A` (Enter): tab showed `Rebind Move Left  Press a key, Backspace
+  cancels` and the row `Press a key...` (`r6_small.jpg`). Pressed J: row showed
+  `J` (`r7_small.jpg`), storage file `{"rebind":"1|move_left|J"}`,
+  `keybinds.json` had `"move_left": ["J"]`, log `settings: rebind move_left ->
+  J in 'Profile 1' (from screen, seq 1)`.
+- Right Click captured as `Right Click` (seq 2); Space captured as `Space`
+  (seq 3) without activating the row again (the kit input is off during
+  capture). Backspace on `Move Right` cancelled: page stayed open, row stayed
+  `D`, storage seq unchanged (`r10_small.jpg`). Move Left set back to `A`
+  (seq 4, `r11_small.jpg`); Backspace twice closed the page to gameplay
+  (`r12_small.jpg`). `vise.log` shows `falsekeys: rebind ...` lines, no errors.
+- Left Click and the wheel were not tried. The mouse button names were tested
+  with Right Click only.
 
 ### 2026-12-19: action table and full Keybinds screen
 
