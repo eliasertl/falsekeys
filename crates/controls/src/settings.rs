@@ -15,10 +15,12 @@
 //! ```
 //!
 //! The DLL owns reading and writing this file. The Keybinds screen edits it
-//! through the bridge in later steps. No real action ids are required yet.
+//! through the bridge in later steps. The default profile holds the default
+//! keys of every action in [`crate::actions`].
 
 use std::collections::BTreeMap;
 
+use crate::actions::{self, ACTIONS};
 use crate::json::{quote, Json};
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -38,7 +40,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let mut profile = Profile::new();
-        profile.insert("move_left".to_string(), vec!["A".to_string()]);
+        for action in ACTIONS {
+            let keys: Vec<String> = action.default_keys.iter().map(|k| k.to_string()).collect();
+            profile.insert(action.id.to_string(), keys);
+        }
         let mut profiles = BTreeMap::new();
         profiles.insert(DEFAULT_PROFILE.to_string(), profile);
         Settings {
@@ -50,6 +55,30 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The active profile's bindings as one flat bridge string:
+    /// `action_id=Key1|Key2;other_id=Key`, in action table order. Only actions
+    /// with at least one key are listed. The Keybinds page parses this.
+    pub fn bindings_field(&self) -> String {
+        let Some(profile) = self.profiles.get(&self.active_profile) else {
+            return String::new();
+        };
+        let mut parts = Vec::new();
+        for action in ACTIONS {
+            if let Some(keys) = profile.get(action.id) {
+                if !keys.is_empty() {
+                    parts.push(format!("{}={}", action.id, keys.join("|")));
+                }
+            }
+        }
+        // Profile entries that are not in the action table stay visible too.
+        for (id, keys) in profile {
+            if !keys.is_empty() && actions::by_id(id).is_none() {
+                parts.push(format!("{id}={}", keys.join("|")));
+            }
+        }
+        parts.join(";")
+    }
+
     /// Parses and validates a settings file. Returns a reason on bad input.
     pub fn from_json(text: &str) -> Result<Settings, String> {
         let root = Json::parse(text)?;
@@ -155,6 +184,38 @@ mod tests {
         assert_eq!(parsed, settings);
         assert_eq!(parsed.active_profile, "Profile 1");
         assert_eq!(parsed.profiles["Profile 1"]["move_left"], vec!["A".to_string()]);
+    }
+
+    #[test]
+    fn defaults_cover_every_action() {
+        let settings = Settings::default();
+        let profile = &settings.profiles["Profile 1"];
+        for action in ACTIONS {
+            assert!(profile.contains_key(action.id), "missing default for {}", action.id);
+        }
+        assert_eq!(profile.len(), ACTIONS.len());
+    }
+
+    #[test]
+    fn bindings_field_lists_bound_actions() {
+        let settings = Settings::default();
+        let field = settings.bindings_field();
+        assert!(field.contains("move_left=A"), "field: {field}");
+        assert!(field.contains("attack=Left Click"), "field: {field}");
+        assert!(field.contains("bike_lean=Num 8|Num 5"), "field: {field}");
+        assert!(!field.contains(";;"), "empty entries in field: {field}");
+        assert_eq!(field.matches('=').count(), ACTIONS.len());
+    }
+
+    #[test]
+    fn bindings_field_skips_empty_and_keeps_unknown_ids() {
+        let mut settings = Settings::default();
+        let profile = settings.profiles.get_mut("Profile 1").unwrap();
+        profile.insert("jump".to_string(), vec![]);
+        profile.insert("my_extra".to_string(), vec!["J".to_string()]);
+        let field = settings.bindings_field();
+        assert!(!field.contains("jump="), "field: {field}");
+        assert!(field.ends_with("my_extra=J"), "field: {field}");
     }
 
     #[test]

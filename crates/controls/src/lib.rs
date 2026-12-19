@@ -3,6 +3,7 @@
 //! This crate holds code that can be tested on any machine without the game:
 //!
 //! - [`json`]: a small JSON reader and writer (no external crates);
+//! - [`actions`]: the action table with labels and default keys;
 //! - [`settings`]: the `keybinds.json` settings file (schema version 1);
 //! - [`status`]: the payloads the DLL writes for the VISE Keybinds page.
 //!
@@ -10,6 +11,7 @@
 //! actions) comes here in a later step. falsekeys is licensed GPL-3.0-only;
 //! see the repository LICENSE and NOTICE files.
 
+pub mod actions;
 pub mod json;
 pub mod settings;
 pub mod status;

@@ -19,6 +19,9 @@ pub const OWNER: &str = "falsekeys";
 pub struct Status {
     pub version: String,
     pub profile: String,
+    /// Active profile bindings: `action_id=Key1|Key2;...` (see
+    /// [`crate::settings::Settings::bindings_field`]).
+    pub bindings: String,
     pub pid: u32,
     pub updated_unix: u64,
     pub seq: u64,
@@ -28,9 +31,10 @@ impl Status {
     /// The human-readable status file (`%LOCALAPPDATA%\falsekeys\status.json`).
     pub fn status_json(&self) -> String {
         format!(
-            "{{\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"pid\":{},\"updated\":{},\"seq\":{}}}",
+            "{{\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"bindings\":\"{}\",\"pid\":{},\"updated\":{},\"seq\":{}}}",
             escape_string(&self.version),
             escape_string(&self.profile),
+            escape_string(&self.bindings),
             self.pid,
             self.updated_unix,
             self.seq
@@ -43,7 +47,7 @@ impl Status {
     pub fn mailbox_json(&self) -> String {
         let profile = escape_string(&self.profile);
         format!(
-            "{{\"owner\":\"{}\",\"session\":\"{}\",\"seq\":{},\"menu_id\":\"{}\",\"item_id\":\"status\",\"type\":\"action\",\"value\":\"{}\",\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"pid\":{},\"updated\":{}}}",
+            "{{\"owner\":\"{}\",\"session\":\"{}\",\"seq\":{},\"menu_id\":\"{}\",\"item_id\":\"status\",\"type\":\"action\",\"value\":\"{}\",\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"bindings\":\"{}\",\"pid\":{},\"updated\":{}}}",
             OWNER,
             OWNER,
             self.seq,
@@ -51,6 +55,7 @@ impl Status {
             profile,
             escape_string(&self.version),
             profile,
+            escape_string(&self.bindings),
             self.pid,
             self.updated_unix
         )
@@ -66,6 +71,7 @@ mod tests {
         Status {
             version: "0.1.0".to_string(),
             profile: "Profile 1".to_string(),
+            bindings: "move_left=A;bike_lean=Num 8|Num 5".to_string(),
             pid: 4321,
             updated_unix: 1_800_000_000,
             seq: 7,
@@ -91,6 +97,7 @@ mod tests {
         assert_eq!(obj.get("owner").unwrap().as_str(), Some("falsekeys"));
         assert_eq!(obj.get("profile").unwrap().as_str(), Some("Profile 1"));
         assert_eq!(obj.get("version").unwrap().as_str(), Some("0.1.0"));
+        assert_eq!(obj.get("bindings").unwrap().as_str(), Some("move_left=A;bike_lean=Num 8|Num 5"));
         assert_eq!(obj.get("type").unwrap().as_str(), Some("action"));
         assert_eq!(obj.get("seq").unwrap().as_f64(), Some(7.0));
         assert!(text.contains("\"owner\":\"falsekeys\""));

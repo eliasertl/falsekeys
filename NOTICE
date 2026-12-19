@@ -12,6 +12,13 @@ native input behavior where the license allows it. Code copied or adapted from
 truekeys keeps its GPL-3.0 license and credits truekeys; every such file carries
 a note that says it was copied or adapted from truekeys.
 
+What is adapted from truekeys
+-----------------------------
+crates/controls/src/actions.rs (the first action ids, labels and default keys)
+and the tab and group layout of the Keybinds page in lua/falsekeys.luau are
+adapted from truekeys' default key layouts. No truekeys code or game hooks are
+copied yet.
+
 VISE
 ----
 VISE (https://github.com/letilav0/VISE) is MIT licensed and is a required

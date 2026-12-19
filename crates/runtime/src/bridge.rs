@@ -55,6 +55,7 @@ pub fn run_forever() -> ! {
         let status = Status {
             version: VERSION.to_string(),
             profile: settings.active_profile.clone(),
+            bindings: settings.bindings_field(),
             pid: std::process::id(),
             updated_unix: time::unix_now(),
             seq,
