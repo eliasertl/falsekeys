@@ -3,7 +3,12 @@
 --
 -- Shows the bindings of the active profile from the falsekeys DLL in four
 -- tabs: Vehicles, On Foot, Menus & UI and Settings. Each tab lists action
--- groups and one row per action: `Move Left   A`. Rows are read-only for now.
+-- groups and one row per action: `Move Left   A`.
+--
+-- Rebinding: pick an action row (Enter / A), then press the new key or mouse
+-- button. Backspace cancels. The page saves the request with vise.storage.set
+-- (VISE's per-script storage file). The DLL polls that file, writes
+-- keybinds.json, reloads it and sends the new bindings back in its status.
 --
 -- Bridge: VISE's Luau sandbox has no file access, so the page reads the plugin
 -- status through VISE's own command mailbox with vise.menu.poll_cmd(). The DLL
@@ -15,6 +20,7 @@
 -- and works without the DLL.
 
 local UI = require("ui_kit")
+local Input = require("ui_kit_input")
 
 local OWNER_MARKER = '"owner":"falsekeys"'
 local POLL_EVERY_MS = 250
@@ -193,6 +199,58 @@ local lastPollMs = 0
 local rowsDirty = false
 local page: any = nil
 
+-- Key codes (Windows virtual-key codes) the page can bind, and their names.
+-- The names are the key names stored in keybinds.json. The mouse wheel is not
+-- a button and is not captured.
+local VK_NAMES: { [number]: string } = {
+    [1] = "Left Click", [2] = "Right Click", [4] = "Middle Click", [5] = "Mouse 4", [6] = "Mouse 5",
+    [8] = "Backspace", [9] = "Tab", [13] = "Enter", [16] = "Left Shift", [17] = "Left Ctrl",
+    [18] = "Left Alt", [19] = "Pause", [20] = "Caps Lock", [27] = "Esc", [32] = "Space",
+    [33] = "Page Up", [34] = "Page Down", [35] = "End", [36] = "Home",
+    [37] = "Left Arrow", [38] = "Up Arrow", [39] = "Right Arrow", [40] = "Down Arrow",
+    [45] = "Insert", [46] = "Delete",
+    [48] = "0", [49] = "1", [50] = "2", [51] = "3", [52] = "4", [53] = "5", [54] = "6", [55] = "7", [56] = "8", [57] = "9",
+    [65] = "A", [66] = "B", [67] = "C", [68] = "D", [69] = "E", [70] = "F", [71] = "G", [72] = "H", [73] = "I",
+    [74] = "J", [75] = "K", [76] = "L", [77] = "M", [78] = "N", [79] = "O", [80] = "P", [81] = "Q", [82] = "R",
+    [83] = "S", [84] = "T", [85] = "U", [86] = "V", [87] = "W", [88] = "X", [89] = "Y", [90] = "Z",
+    [96] = "Num 0", [97] = "Num 1", [98] = "Num 2", [99] = "Num 3", [100] = "Num 4", [101] = "Num 5",
+    [102] = "Num 6", [103] = "Num 7", [104] = "Num 8", [105] = "Num 9",
+    [106] = "Num *", [107] = "Num +", [109] = "Num -", [110] = "Num .", [111] = "Num /",
+    [112] = "F1", [113] = "F2", [114] = "F3", [115] = "F4", [116] = "F5", [117] = "F6",
+    [118] = "F7", [119] = "F8", [120] = "F9", [121] = "F10", [122] = "F11", [123] = "F12",
+    [144] = "Num Lock", [145] = "Scroll Lock",
+    [186] = ";", [187] = "=", [188] = ",", [189] = "-", [190] = ".", [191] = "/", [192] = "`",
+    [219] = "[", [220] = "\\", [221] = "]", [222] = "'",
+}
+local VK_ORDER: { number } = {}
+for vk in pairs(VK_NAMES) do
+    table.insert(VK_ORDER, vk)
+end
+table.sort(VK_ORDER)
+
+local VK_BACKSPACE = 8
+
+-- The action that is waiting for a key press, and the tab it is on.
+local pending: { id: string, label: string, phase: string }? = nil
+local ACTION_TAB: { [string]: number } = {}
+local rebindSeq = 0
+
+-- The last rebind sequence number saved in VISE's storage.
+do
+    if vise ~= nil and vise.storage ~= nil and vise.storage.get ~= nil then
+        local ok, saved = pcall(vise.storage.get, "rebind")
+        if ok and type(saved) == "string" then
+            local sep = string.find(saved, "|", 1, true)
+            if sep ~= nil then
+                local n = tonumber(string.sub(saved, 1, sep - 1))
+                if n ~= nil then
+                    rebindSeq = n
+                end
+            end
+        end
+    end
+end
+
 -- Returns the string value of "key":"value" in a flat JSON payload.
 local function read_string_field(raw: string, key: string): string?
     local prefix = '"' .. key .. '":"'
@@ -315,7 +373,84 @@ local function keys_line(actionId: string): string
     if not connected then
         return "-"
     end
+    if pending ~= nil and pending.id == actionId then
+        return "Press a key..."
+    end
     return bindings[actionId] or "Unbound"
+end
+
+-- Starts waiting for a new key for one action.
+local function begin_rebind(actionId: string, label: string)
+    if not connected then
+        return
+    end
+    pending = { id = actionId, label = label, phase = "release" }
+    -- Stop the menu's own keyboard input while the key is captured.
+    Input.keyboard(false)
+    rowsDirty = true
+end
+
+-- Stops waiting for a key and gives the keyboard back to the menu.
+local function end_rebind()
+    if pending == nil then
+        return
+    end
+    pending = nil
+    Input.keyboard(true)
+    Input.settle()
+    rowsDirty = true
+end
+
+-- Saves `seq|action|key` in VISE's storage file, for the DLL to pick up.
+local function send_rebind(actionId: string, key: string): boolean
+    if vise == nil or vise.storage == nil or vise.storage.set == nil then
+        return false
+    end
+    rebindSeq += 1
+    local command = tostring(rebindSeq) .. "|" .. actionId .. "|" .. key
+    local ok, result = pcall(vise.storage.set, "rebind", command)
+    if ok and result ~= false then
+        vise.log("falsekeys: rebind " .. actionId .. " -> " .. key)
+        return true
+    end
+    vise.log("falsekeys: cannot save rebind command")
+    return false
+end
+
+-- One tick of key capture while an action row waits for its new key.
+local function poll_capture()
+    if pending == nil then
+        return
+    end
+    if vise == nil or vise.input == nil or vise.input.is_key_down == nil then
+        end_rebind()
+        return
+    end
+    if pending.phase == "release" then
+        -- Wait until the key that picked the row is let go.
+        for _, vk in ipairs(VK_ORDER) do
+            local ok, down = pcall(vise.input.is_key_down, vk)
+            if ok and down == true then
+                return
+            end
+        end
+        pending.phase = "capture"
+        return
+    end
+    for _, vk in ipairs(VK_ORDER) do
+        local ok, pressed = pcall(vise.input.just_pressed, vk)
+        if ok and pressed == true then
+            if vk == VK_BACKSPACE then
+                end_rebind()
+                return
+            end
+            local actionId = pending.id
+            local keyName = VK_NAMES[vk]
+            end_rebind()
+            send_rebind(actionId, keyName)
+            return
+        end
+    end
 end
 
 -- Rows of one tab: group headings and one row per action, or the settings.
@@ -323,10 +458,15 @@ local function build_rows(tabIndex: number): { any }
     local rows: { any } = {}
     if tabIndex <= #TABS then
         local tab = TABS[tabIndex]
+        if pending ~= nil and ACTION_TAB[pending.id] == tabIndex then
+            table.insert(rows, UI.info("Rebind " .. pending.label, "Press a key, Backspace cancels"))
+        end
         for _, group in tab.groups do
             table.insert(rows, UI.header(group.name))
             for _, action in group.actions do
-                table.insert(rows, UI.info(action.label, keys_line(action.id)))
+                table.insert(rows, UI.action(action.label, function()
+                    begin_rebind(action.id, action.label)
+                end, { id = action.id, badge = keys_line(action.id) }))
             end
         end
     end
@@ -352,6 +492,14 @@ local function refresh_rows()
     end
 end
 
+for i, tab in ipairs(TABS) do
+    for _, group in tab.groups do
+        for _, action in group.actions do
+            ACTION_TAB[action.id] = i
+        end
+    end
+end
+
 local tabDefs: { any } = {}
 for i, tab in ipairs(TABS) do
     table.insert(tabDefs, { name = tab.name, rows = build_rows(i) })
@@ -365,6 +513,9 @@ page = UI.page({
         -- before the first bridge payload arrived.
         rowsDirty = false
         refresh_rows()
+    end,
+    on_close = function(_p: any)
+        end_rebind()
     end,
 })
 
@@ -380,6 +531,9 @@ vise.on_tick(function(dt: number)
             rowsDirty = false
             refresh_rows()
         end
+    end
+    if pending ~= nil and page ~= nil and page.is_open then
+        poll_capture()
     end
     UI.tick(dt)
 end)

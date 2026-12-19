@@ -5,6 +5,7 @@
 //! - [`json`]: a small JSON reader and writer (no external crates);
 //! - [`actions`]: the action table with labels and default keys;
 //! - [`settings`]: the `keybinds.json` settings file (schema version 1);
+//! - [`rebind`]: rebind commands from the Keybinds page;
 //! - [`status`]: the payloads the DLL writes for the VISE Keybinds page.
 //!
 //! Real input handling (reading the keyboard and mouse, sending game control
@@ -13,5 +14,6 @@
 
 pub mod actions;
 pub mod json;
+pub mod rebind;
 pub mod settings;
 pub mod status;

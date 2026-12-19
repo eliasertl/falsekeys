@@ -30,6 +30,16 @@ pub fn vise_mailbox_path() -> PathBuf {
     local_app_data().join("VISE").join("custom_menu_cmd.json")
 }
 
+/// VISE's per-script storage file for `falsekeys.luau`. The page writes its
+/// rebind command here; the DLL polls it.
+pub fn vise_storage_path() -> PathBuf {
+    local_app_data()
+        .join("VODKA")
+        .join("scripts")
+        .join(".data")
+        .join("falsekeys.json")
+}
+
 /// Writes `contents` to `path` through a temp file and rename, so readers
 /// never see a half-written file. Creates missing parent folders.
 pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {

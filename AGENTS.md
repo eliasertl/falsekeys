@@ -83,6 +83,13 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 - The bridge payload also carries `bindings`, a flat string of the active
   profile: `action_id=Key1|Key2;...` (`Settings::bindings_field`). The page
   parses this to show the keys of each row.
+- Rebind flow (page -> DLL): pick a row, press a key. The page writes
+  `vise.storage.set("rebind", "seq|action_id|Key Name")` to VISE's per-script
+  storage file, `%LOCALAPPDATA%\VODKA\scripts\.data\falsekeys.json`. The DLL
+  polls that file every 250 ms (`crates/controls/src/rebind.rs`), applies a
+  command only when `seq` is new, writes `keybinds.json`, reads it back as the
+  live settings, logs `settings: rebind ...` and publishes the status at once.
+  Backspace cancels a capture; the mouse wheel is not captured.
 
 ## Build and test commands
 
