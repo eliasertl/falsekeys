@@ -163,7 +163,54 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 23 passed, `cargo test -p
   falsekeys-runtime` 2 passed, release build OK.
 
+## Profiles (2026-12-19)
+
+- `Settings::profile_names()` (sorted names), `switch_profile(name)` and
+  `create_profile(name)` (copies the active profile, then makes the new one
+  active; rejects empty names, names with `|` or `;`, and duplicates).
+- Bridge command under a third storage key `profile`:
+  `vise.storage.set("profile", "seq|switch|Name")` or `seq|new|Name`.
+  `rebind.rs` has `parse_profile_storage`, `parse_profile_command` (with
+  `ProfileAction::Switch` / `New`) and `apply_profile_command`. The DLL polls
+  all three keys (`rebind`, `reset`, `profile`) and applies new commands in
+  `seq` order; the page uses one counter for all three.
+- `status.json` and the VISE mailbox have a new `profiles` field: all names
+  joined by `|`. The page reads it into `profileNames`.
+- Settings tab: `Profiles` group with `UI.choice("Active Profile", ...)`
+  (left/right arrows switch profile) and `UI.action("New Profile")` with the
+  next free `Profile N` name as badge. About and Defaults groups unchanged.
+  Rebinds and resets touch the active profile only.
+- Log lines: `settings: profile switch to 'Profile 1' in 'Profile 1' (from
+  screen, seq N)` and `settings: profile new to 'Profile 2' in 'Profile 2' ...`
+  (the active profile in the line is the new one).
+- Tests: `cargo test -p falsekeys-controls` 25 passed, `cargo test -p
+  falsekeys-runtime` 2 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: profiles
+
+- Installed DLL + script, restarted the game from VODKA 0.8.1 launcher (game
+  pid 18300). `vise.log` `falsekeys: Keybinds page registered`, no errors;
+  `status.json` carried `"profiles":"Profile 1"`.
+- Settings tab showed `Active Profile  Profile 1  1 / 1` with arrows, `New
+  Profile  Profile 2` (`profsettings2_small.jpg`). Enter on `New Profile`:
+  log `settings: profile new to 'Profile 2' in 'Profile 2' (from screen, seq
+  13)`, `keybinds.json` had `activeProfile: Profile 2` and both profiles,
+  storage `{"profile":"13|new|Profile 2",...}`, Settings showed `Profile 2
+  2 / 2` and `New Profile  Profile 3` (`newprofile_small.jpg`).
+- In Profile 2, rebound `Move Right` to `J` (seq 14): On Foot showed `Move
+  Right  J` (`p2rebind_small.jpg`); `keybinds.json` had Profile 1
+  `move_right: D` and Profile 2 `move_right: J`.
+- Settings, Left arrow on `Active Profile`: log `settings: profile switch to
+  'Profile 1' in 'Profile 1' (from screen, seq 15)`, Settings showed
+  `Profile 1  1 / 2` (`after_switch_small.jpg`), `activeProfile` Profile 1.
+  On Foot in Profile 1 showed `Move Right  D` (`p1_view_small.jpg`).
+- Backspace twice closed the page to gameplay (`profiles_final_small.jpg`).
+- Not tested: switching with Right arrow/Enter, Reset All on a second profile
+  (unit test covers it), the Settings rows with the plugin not running.
+- Game navigation note: a held Tab press sometimes did not change the tab;
+  verify the tab in a screenshot before sending keys.
 
 ### 2026-12-19: reset to defaults (VODKA 0.8.1)
 

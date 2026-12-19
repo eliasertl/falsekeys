@@ -15,6 +15,8 @@ use crate::settings::Settings;
 pub const STORAGE_KEY: &str = "rebind";
 /// The key in the VISE storage file that holds a reset-to-defaults command.
 pub const RESET_KEY: &str = "reset";
+/// The key in the VISE storage file that holds a profile command.
+pub const PROFILE_KEY: &str = "profile";
 
 /// One rebind request from the Keybinds page.
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +96,65 @@ pub fn parse_reset_command(text: &str) -> Result<Reset, String> {
         actions
     };
     Ok(Reset { seq, actions })
+}
+
+/// A profile request from the Keybinds page: `seq|switch|Name` or
+/// `seq|new|Name`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfileCommand {
+    pub seq: u64,
+    pub action: ProfileAction,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileAction {
+    Switch,
+    New,
+}
+
+/// Parses the VISE storage file and returns its profile command, if any.
+pub fn parse_profile_storage(text: &str) -> Result<Option<ProfileCommand>, String> {
+    let root = Json::parse(text)?;
+    let object = root.as_object().ok_or("storage root must be an object")?;
+    let Some(value) = object.get(PROFILE_KEY) else {
+        return Ok(None);
+    };
+    let command = value
+        .as_str()
+        .ok_or_else(|| format!("'{PROFILE_KEY}' must be a string"))?;
+    if command.trim().is_empty() {
+        return Ok(None);
+    }
+    parse_profile_command(command).map(Some)
+}
+
+/// Parses one `seq|switch|Name` or `seq|new|Name` command string.
+pub fn parse_profile_command(text: &str) -> Result<ProfileCommand, String> {
+    let mut parts = text.splitn(3, '|');
+    let seq_text = parts.next().unwrap_or("").trim();
+    let kind = parts.next().unwrap_or("").trim();
+    let name = parts.next().unwrap_or("").trim();
+    if seq_text.is_empty() || kind.is_empty() || name.is_empty() {
+        return Err(format!("profile command must be 'seq|switch|name' or 'seq|new|name', got '{text}'"));
+    }
+    let seq: u64 = seq_text
+        .parse()
+        .map_err(|_| format!("bad profile sequence number '{seq_text}'"))?;
+    let action = match kind {
+        "switch" => ProfileAction::Switch,
+        "new" => ProfileAction::New,
+        other => return Err(format!("unknown profile command '{other}'")),
+    };
+    Ok(ProfileCommand { seq, action, name: name.to_string() })
+}
+
+/// Applies a profile command to the settings.
+pub fn apply_profile_command(settings: &mut Settings, command: &ProfileCommand) -> Result<(), String> {
+    match command.action {
+        ProfileAction::Switch => settings.switch_profile(&command.name),
+        ProfileAction::New => settings.create_profile(&command.name),
+    }
 }
 
 /// Parses one `seq|action_id|Key Name` command string.
@@ -243,6 +304,66 @@ mod tests {
         assert_eq!(count, crate::actions::ACTIONS.len());
         assert_eq!(settings.profiles["Profile 1"]["jump"], vec!["Space".to_string()]);
         assert!(apply_reset(&mut settings, &["no_such_action".to_string()]).is_err());
+    }
+
+    #[test]
+    fn parses_profile_storage_and_commands() {
+        let text = r#"{"profile":"9|switch|Profile 2"}"#;
+        let command = parse_profile_storage(text).expect("must parse").expect("has command");
+        assert_eq!(
+            command,
+            ProfileCommand { seq: 9, action: ProfileAction::Switch, name: "Profile 2".to_string() }
+        );
+        assert_eq!(parse_profile_storage("{}").expect("empty object"), None);
+        assert_eq!(
+            parse_profile_command("10|new|Profile 3").expect("new"),
+            ProfileCommand { seq: 10, action: ProfileAction::New, name: "Profile 3".to_string() }
+        );
+        assert!(parse_profile_command("").is_err());
+        assert!(parse_profile_command("x|switch|Profile 2").is_err());
+        assert!(parse_profile_command("11|copy|Profile 2").is_err());
+        assert!(parse_profile_command("11|switch|").is_err());
+    }
+
+    #[test]
+    fn switches_and_creates_profiles_with_own_bindings() {
+        let mut settings = Settings::default();
+        apply_rebind(&mut settings, "move_left", "J").expect("must apply");
+        let new_profile = ProfileCommand {
+            seq: 1,
+            action: ProfileAction::New,
+            name: "Profile 2".to_string(),
+        };
+        apply_profile_command(&mut settings, &new_profile).expect("new profile");
+        assert_eq!(settings.active_profile, "Profile 2");
+        assert_eq!(settings.profile_names(), vec!["Profile 1".to_string(), "Profile 2".to_string()]);
+        assert_eq!(settings.profiles["Profile 2"]["move_left"], vec!["J".to_string()]);
+        apply_rebind(&mut settings, "move_left", "K").expect("must apply");
+        assert_eq!(settings.profiles["Profile 2"]["move_left"], vec!["K".to_string()]);
+        assert_eq!(settings.profiles["Profile 1"]["move_left"], vec!["J".to_string()]);
+        let switch_back = ProfileCommand {
+            seq: 2,
+            action: ProfileAction::Switch,
+            name: "Profile 1".to_string(),
+        };
+        apply_profile_command(&mut settings, &switch_back).expect("switch back");
+        assert_eq!(settings.active_profile, "Profile 1");
+        assert!(settings.bindings_field().contains("move_left=J"));
+        let missing = ProfileCommand {
+            seq: 3,
+            action: ProfileAction::Switch,
+            name: "Nope".to_string(),
+        };
+        assert!(apply_profile_command(&mut settings, &missing).is_err());
+        let duplicate = ProfileCommand {
+            seq: 4,
+            action: ProfileAction::New,
+            name: "Profile 2".to_string(),
+        };
+        assert!(apply_profile_command(&mut settings, &duplicate).is_err());
+        let text = settings.to_json_pretty();
+        let again = Settings::from_json(&text).expect("must round-trip");
+        assert_eq!(again, settings);
     }
 
     #[test]

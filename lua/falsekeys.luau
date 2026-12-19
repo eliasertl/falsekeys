@@ -190,6 +190,7 @@ local TABS: { TabDef } = {
 
 local connected = false
 local profileName = ""
+local profileNames: { string } = {}
 local versionName = ""
 local bindings: { [string]: string } = {}
 local lastRaw: string? = nil
@@ -239,7 +240,7 @@ local rebindSeq = 0
 -- The last rebind or reset sequence number saved in VISE's storage.
 do
     if vise ~= nil and vise.storage ~= nil and vise.storage.get ~= nil then
-        for _, storageKey in { "rebind", "reset" } do
+        for _, storageKey in { "rebind", "reset", "profile" } do
             local ok, saved = pcall(vise.storage.get, storageKey)
             if ok and type(saved) == "string" then
                 local sep = string.find(saved, "|", 1, true)
@@ -340,6 +341,28 @@ local function refresh_status()
                         profileName = nextName
                         rowsDirty = true
                     end
+                    local profilesField = read_string_field(raw, "profiles")
+                    local nextNames: { string } = {}
+                    if profilesField ~= nil and #profilesField > 0 then
+                        for _, name in split(profilesField, "|") do
+                            if #name > 0 then
+                                table.insert(nextNames, name)
+                            end
+                        end
+                    end
+                    local sameNames = #nextNames == #profileNames
+                    if sameNames then
+                        for i, name in ipairs(nextNames) do
+                            if profileNames[i] ~= name then
+                                sameNames = false
+                                break
+                            end
+                        end
+                    end
+                    if not sameNames then
+                        profileNames = nextNames
+                        rowsDirty = true
+                    end
                     local version = read_string_field(raw, "version")
                     local nextVersion = if version ~= nil then version else ""
                     if nextVersion ~= versionName then
@@ -438,6 +461,35 @@ local function send_reset(actionIds: { string }): boolean
     return false
 end
 
+-- Saves `seq|switch|Name` or `seq|new|Name` in VISE's storage file, for the
+-- DLL to switch or create a profile.
+local function send_profile(kind: string, name: string): boolean
+    if vise == nil or vise.storage == nil or vise.storage.set == nil then
+        return false
+    end
+    rebindSeq += 1
+    local command = tostring(rebindSeq) .. "|" .. kind .. "|" .. name
+    local ok, result = pcall(vise.storage.set, "profile", command)
+    if ok and result ~= false then
+        vise.log("falsekeys: profile " .. kind .. " " .. name)
+        return true
+    end
+    vise.log("falsekeys: cannot save profile command")
+    return false
+end
+
+-- The next free "Profile N" name.
+local function next_profile_name(): string
+    local n = 1
+    while true do
+        local candidate = "Profile " .. tostring(n)
+        if table.find(profileNames, candidate) == nil then
+            return candidate
+        end
+        n += 1
+    end
+end
+
 -- One tick of key capture while an action row waits for its new key.
 local function poll_capture()
     if pending == nil then
@@ -505,8 +557,20 @@ local function build_rows(tabIndex: number): { any }
         end
     end
     if #rows == 0 then
-        table.insert(rows, UI.header("Profile"))
-        table.insert(rows, UI.info("Profile", profile_line()))
+        table.insert(rows, UI.header("Profiles"))
+        if connected and #profileNames > 0 then
+            local activeIndex = table.find(profileNames, profileName) or 1
+            table.insert(rows, UI.choice("Active Profile", profileNames, activeIndex, function(label: string, _index: number)
+                if label ~= profileName then
+                    send_profile("switch", label)
+                end
+            end))
+            table.insert(rows, UI.action("New Profile", function()
+                send_profile("new", next_profile_name())
+            end, { badge = next_profile_name() }))
+        else
+            table.insert(rows, UI.info("Profile", profile_line()))
+        end
         if connected then
             table.insert(rows, UI.header("About"))
             table.insert(rows, UI.info("Plugin", "falsekeys " .. versionName))

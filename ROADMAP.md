@@ -13,8 +13,9 @@ push one at a time. Update this file when an item is done or changes.
    game's own control actions (GPL-3.0, credit truekeys).
 4. **Multiple keys per action** — one action can hold several keys (for
    example Attack = Left Click + R), in the data model and the screen.
-5. **Profiles** — Profile 1, Profile 2, and so on; each profile has its own
-   bindings; the active profile is selected in the screen.
+5. **Profiles** — done: Settings tab has `Active Profile` (left/right switch)
+   and `New Profile` (copies the active profile to the next `Profile N` name).
+   Each profile has its own bindings. Rename and delete are still to do.
 6. **JSON settings file with live reload** — done for rebinds: the page sends
    the request, the DLL writes `keybinds.json`, reloads it and shows the new
    key. External edits to the file (outside the screen) are not watched yet.

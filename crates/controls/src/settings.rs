@@ -55,6 +55,38 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The names of all profiles, in file order.
+    pub fn profile_names(&self) -> Vec<String> {
+        self.profiles.keys().cloned().collect()
+    }
+
+    /// Makes an existing profile the active one.
+    pub fn switch_profile(&mut self, name: &str) -> Result<(), String> {
+        if !self.profiles.contains_key(name) {
+            return Err(format!("profile '{name}' does not exist"));
+        }
+        self.active_profile = name.to_string();
+        Ok(())
+    }
+
+    /// Creates a new profile as a copy of the active profile and makes it the
+    /// active one.
+    pub fn create_profile(&mut self, name: &str) -> Result<(), String> {
+        if name.trim().is_empty() {
+            return Err("profile name is empty".to_string());
+        }
+        if name.contains('|') || name.contains(';') {
+            return Err(format!("profile name '{name}' contains '|' or ';'"));
+        }
+        if self.profiles.contains_key(name) {
+            return Err(format!("profile '{name}' already exists"));
+        }
+        let active = self.profiles.get(&self.active_profile).cloned().unwrap_or_default();
+        self.profiles.insert(name.to_string(), active);
+        self.active_profile = name.to_string();
+        Ok(())
+    }
+
     /// The active profile's bindings as one flat bridge string:
     /// `action_id=Key1|Key2;other_id=Key`, in action table order. Only actions
     /// with at least one key are listed. The Keybinds page parses this.

@@ -16,7 +16,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use falsekeys_controls::rebind::{self, Rebind, Reset};
+use falsekeys_controls::rebind::{self, ProfileCommand, Rebind, Reset};
 use falsekeys_controls::settings::Settings;
 use falsekeys_controls::status::Status;
 
@@ -61,6 +61,7 @@ pub fn run_forever() -> ! {
     // applied again: start after their sequence numbers.
     let mut last_rebind_seq = current_rebind_seq(&storage);
     let mut last_reset_seq = current_reset_seq(&storage);
+    let mut last_profile_seq = current_profile_seq(&storage);
     let mut seq: u64 = 0;
     let mut ticks: u32 = 0;
     let mut last_error = String::new();
@@ -70,6 +71,7 @@ pub fn run_forever() -> ! {
             &settings_path,
             &mut last_rebind_seq,
             &mut last_reset_seq,
+            &mut last_profile_seq,
             &mut settings,
             &mut last_error,
         );
@@ -78,6 +80,7 @@ pub fn run_forever() -> ! {
             let status = Status {
                 version: VERSION.to_string(),
                 profile: settings.active_profile.clone(),
+                profiles: settings.profile_names().join("|"),
                 bindings: settings.bindings_field(),
                 pid: std::process::id(),
                 updated_unix: time::unix_now(),
@@ -95,6 +98,7 @@ pub fn run_forever() -> ! {
 enum ScreenCommand {
     Rebind(Rebind),
     Reset(Reset),
+    Profile(ProfileCommand),
 }
 
 impl ScreenCommand {
@@ -102,6 +106,7 @@ impl ScreenCommand {
         match self {
             ScreenCommand::Rebind(c) => c.seq,
             ScreenCommand::Reset(c) => c.seq,
+            ScreenCommand::Profile(c) => c.seq,
         }
     }
 }
@@ -114,6 +119,7 @@ fn poll_commands(
     settings_path: &Path,
     last_rebind_seq: &mut u64,
     last_reset_seq: &mut u64,
+    last_profile_seq: &mut u64,
     settings: &mut Settings,
     last_error: &mut String,
 ) -> bool {
@@ -151,6 +157,17 @@ fn poll_commands(
             last_error,
         ),
     }
+    match rebind::parse_profile_storage(&text) {
+        Ok(Some(command)) if command.seq > *last_profile_seq => {
+            *last_profile_seq = command.seq;
+            pending.push(ScreenCommand::Profile(command));
+        }
+        Ok(_) => {}
+        Err(err) => log_once(
+            &format!("screen: bad profile command in {} ({})", storage.display(), err),
+            last_error,
+        ),
+    }
     pending.sort_by_key(ScreenCommand::seq);
     let mut changed = false;
     for command in pending {
@@ -172,6 +189,18 @@ fn poll_commands(
                 let label = format!("reset {target} to defaults");
                 if apply_command(settings, settings_path, &label, command.seq, |s| {
                     rebind::apply_reset(s, &command.actions).map(|_| ()).map_err(|err| err)
+                }) {
+                    changed = true;
+                }
+            }
+            ScreenCommand::Profile(command) => {
+                let kind = match command.action {
+                    rebind::ProfileAction::Switch => "switch",
+                    rebind::ProfileAction::New => "new",
+                };
+                let label = format!("profile {kind} to '{}'", command.name);
+                if apply_command(settings, settings_path, &label, command.seq, |s| {
+                    rebind::apply_profile_command(s, &command)
                 }) {
                     changed = true;
                 }
@@ -234,6 +263,17 @@ fn current_rebind_seq(storage: &Path) -> u64 {
     };
     match rebind::parse_storage(&text) {
         Ok(Some(Rebind { seq, .. })) => seq,
+        _ => 0,
+    }
+}
+
+/// The profile sequence number already in the storage file, or 0.
+fn current_profile_seq(storage: &Path) -> u64 {
+    let Ok(text) = fs::read_to_string(storage) else {
+        return 0;
+    };
+    match rebind::parse_profile_storage(&text) {
+        Ok(Some(ProfileCommand { seq, .. })) => seq,
         _ => 0,
     }
 }
