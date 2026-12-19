@@ -372,12 +372,12 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("PARACHUTE_DETACH", 1.0),
         ],
         "interact" => &[
+            ("ENTER", 1.0),
             ("CONTEXT", 1.0),
             ("CONTEXT_Y", 1.0),
             ("LOOT", 1.0),
             ("TALK", 1.0),
             ("INTERACT_LOCKON_Y", 1.0),
-            ("DYNAMIC_SCENARIO", 1.0),
             ("PICKUP", 1.0),
         ],
         "cover" => &[

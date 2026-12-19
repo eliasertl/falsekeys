@@ -20,6 +20,7 @@ use falsekeys_controls::settings::Settings;
 use crate::game;
 use crate::hooks;
 use crate::log;
+use crate::native;
 use crate::win::{self, Hwnd};
 
 /// The game's keyboard table: two 256-byte buffers indexed by virtual-key
@@ -32,6 +33,17 @@ const KEY_DOWN: u8 = 0x80;
 /// How long one mouse-wheel notch holds its key, and the gap before the next.
 const WHEEL_MS: u64 = 120;
 const WHEEL_GAP_MS: u64 = 130;
+/// The interaction actions the game reads through its own input listeners, and
+/// the spare keys their native mapping lists hold (truekeys' F22 / F21).
+const NATIVE_KEYS: [(&str, u16); 7] = [
+    ("ENTER", 0x85),
+    ("CONTEXT", 0x85),
+    ("CONTEXT_Y", 0x85),
+    ("LOOT", 0x85),
+    ("TALK", 0x85),
+    ("INTERACT_LOCKON_Y", 0x85),
+    ("PICKUP", 0x84),
+];
 
 struct CompiledBinding {
     code: u16,
@@ -41,6 +53,11 @@ struct CompiledBinding {
 struct InputState {
     hashes: Vec<u32>,
     bindings: Vec<CompiledBinding>,
+    native_want: BTreeMap<usize, u16>,
+    /// The ENTER action: while it is wanted, the pad's Y button (the source of
+    /// the game's "Y OPEN" style prompts) is held in the input queue too.
+    pad_y_action: Option<usize>,
+    native: native::Native,
     last: BTreeMap<usize, f32>,
     hist: BTreeMap<usize, Vec<(f32, u32)>>,
     wheel_queue: i32,
@@ -147,9 +164,21 @@ fn start() -> Result<(), String> {
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
+    let native_want: BTreeMap<usize, u16> = NATIVE_KEYS
+        .iter()
+        .filter_map(|&(name, key)| resolve_name(&hashes, name).map(|id| (id, key)))
+        .collect();
+    log::line(&format!(
+        "input: native keys for {} interaction action(s)",
+        native_want.len()
+    ));
+    let pad_y_action = resolve_name(&hashes, "ENTER");
     let mut state = InputState {
         hashes,
         bindings: Vec::new(),
+        native_want,
+        pad_y_action,
+        native: native::Native::default(),
         last: BTreeMap::new(),
         hist: BTreeMap::new(),
         wheel_queue: 0,
@@ -383,6 +412,26 @@ fn tick() {
             }
         }
     }
+
+    // Native key path: hold the spare key of each interaction action while the
+    // action is active, queueing the key edges for the game's own input queue.
+    // The game then drives these actions itself, row and listeners; the mod's
+    // row copy must not answer for them, or the game skips their update.
+    let mut held_native: Vec<u16> = Vec::new();
+    let mut pad_y = false;
+    for (&id, &key) in &state.native_want {
+        if values.get(&id).copied().unwrap_or(0.0).abs() > 0.0 {
+            if !held_native.contains(&key) {
+                held_native.push(key);
+            }
+            if state.pad_y_action == Some(id) {
+                pad_y = true;
+            }
+        }
+        values.remove(&id);
+    }
+    state.native.apply(base, &state.native_want);
+    native::push_keys(base, &mut state.native, held_native, pad_y);
 
     // Publish every action with a value now or last tick (so "just released"
     // reads right), with the history ring.
