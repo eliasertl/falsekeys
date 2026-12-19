@@ -10,7 +10,11 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::hooks;
 use crate::win;
+
+/// The game's action hash table (action index 0x33 = `INPUT_ATTACK`).
+const ACTION_HASH_TABLE: usize = 0x0619_1240;
 
 /// The supported build: PE link time stamp and SizeOfImage.
 const BUILD_TIME_STAMP: u32 = 0x6AF7_83D4;
@@ -39,36 +43,81 @@ pub fn joaat(s: &str) -> u32 {
     h.wrapping_add(h << 15)
 }
 
-/// Whether the mapped image at `base` is the supported build.
-unsafe fn supported(base: usize) -> bool {
-    if base < 0x10000 || base % 0x1000 != 0 {
+/// Whether the whole range is committed readable memory. The game image can
+/// be mapped, moved or unmapped while VODKA starts, so every read of a base
+/// found earlier is checked with this first.
+pub fn readable(addr: usize, len: usize) -> bool {
+    if addr < 0x10000 || len == 0 || addr.checked_add(len).is_none() {
         return false;
     }
-    let mut info = core::mem::zeroed::<win::MemoryBasicInformation>();
-    if win::VirtualQuery(base as *const c_void, &mut info, core::mem::size_of::<win::MemoryBasicInformation>()) == 0 {
-        return false;
+    let mut at = addr;
+    let end = addr + len;
+    while at < end {
+        let mut info = unsafe { core::mem::zeroed::<win::MemoryBasicInformation>() };
+        let got = unsafe {
+            win::VirtualQuery(at as *const c_void, &mut info, core::mem::size_of::<win::MemoryBasicInformation>())
+        };
+        if got == 0 || info.state != win::MEM_COMMIT || info.protect & (win::PAGE_NOACCESS | win::PAGE_GUARD) != 0 {
+            return false;
+        }
+        match at.checked_add(info.region_size.max(0x1000)) {
+            Some(next) if next > at => at = next,
+            _ => return false,
+        }
     }
-    if info.state != win::MEM_COMMIT || info.protect & (win::PAGE_NOACCESS | win::PAGE_GUARD) != 0 {
-        return false;
+    true
+}
+
+/// The NT header of the image at `base`, when its header is readable.
+unsafe fn nt_header(base: usize) -> Option<usize> {
+    if base < 0x10000 || base % 0x1000 != 0 || !readable(base, 0x40) {
+        return None;
     }
     if (base as *const u16).read_unaligned() != 0x5A4D {
-        return false;
+        return None;
     }
-    let nt = base + ((base + 0x3C) as *const u32).read_unaligned() as usize;
+    let e_lfanew = ((base + 0x3C) as *const u32).read_unaligned() as usize;
+    let nt = base.checked_add(e_lfanew)?;
+    readable(nt, 0x58).then_some(nt)
+}
+
+/// Whether the mapped image at `base` is the supported build.
+unsafe fn supported(base: usize) -> bool {
+    let Some(nt) = nt_header(base) else {
+        return false;
+    };
     let stamp = ((nt + 8) as *const u32).read_unaligned();
     let size = ((nt + 0x18 + 56) as *const u32).read_unaligned();
     stamp == BUILD_TIME_STAMP && size == BUILD_IMAGE_SIZE
+}
+
+/// Whether `base` holds the supported build with its action table readable.
+/// VODKA maps the game image in steps while it starts, so a base that has
+/// the right header can still be a temporary mapping without the data.
+unsafe fn verified(base: usize) -> bool {
+    if !supported(base) {
+        return false;
+    }
+    let table = base + ACTION_HASH_TABLE;
+    if !readable(table, hooks::ACTIONS * 4) {
+        return false;
+    }
+    ((table as *const u32).add(0x33).read_unaligned()) == joaat("INPUT_ATTACK")
 }
 
 /// Looks for the mapped supported game image and remembers its base.
 pub fn find_and_store() -> usize {
     let existing = base();
     if existing != 0 {
-        return existing;
+        if unsafe { verified(existing) } {
+            return existing;
+        }
+        // The image was unmapped or moved (VODKA remaps it while it starts).
+        BASE.store(0, Ordering::Release);
     }
     let mut found = 0usize;
     unsafe {
-        if supported(PREFERRED_BASE) {
+        if verified(PREFERRED_BASE) {
             found = PREFERRED_BASE;
         }
         if found == 0 {
@@ -86,7 +135,7 @@ pub fn find_and_store() -> usize {
                 // checks the header itself.
                 if info.state == win::MEM_COMMIT
                     && info.protect & (win::PAGE_NOACCESS | win::PAGE_GUARD) == 0
-                    && supported(at)
+                    && verified(at)
                 {
                     found = at;
                     break;
@@ -104,13 +153,16 @@ pub fn find_and_store() -> usize {
     found
 }
 
-/// The image's mapped size from its PE header.
+/// The image's mapped size from its PE header (0 when its header is not
+/// readable, for example after the image was unmapped or moved).
 pub fn image_size(base: usize) -> usize {
-    if base == 0 {
+    if base == 0 || !readable(base, 0x40) {
         return 0;
     }
     unsafe {
-        let nt = base + ((base + 0x3C) as *const u32).read_unaligned() as usize;
+        let Some(nt) = nt_header(base) else {
+            return 0;
+        };
         ((nt + 0x18 + 56) as *const u32).read_unaligned() as usize
     }
 }

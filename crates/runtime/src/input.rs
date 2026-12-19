@@ -116,8 +116,8 @@ fn start() -> Result<(), String> {
         return Err("game image not found in this process; waiting".to_string());
     }
     let size = game::image_size(base);
-    if size == 0 {
-        return Err("game image size is 0".to_string());
+    if size == 0 || !game::readable(base + ACTION_HASH_TABLE, hooks::ACTIONS * 4) {
+        return Err("game image is not readable yet (moved or unmapped); waiting".to_string());
     }
     let mut hashes = Vec::with_capacity(hooks::ACTIONS);
     unsafe {
