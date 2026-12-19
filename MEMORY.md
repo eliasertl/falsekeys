@@ -295,7 +295,42 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 39 passed, `cargo test -p
   falsekeys-runtime` 4 passed, release build OK.
 
+## Multiple keys per action (2026-12-19)
+
+- `crates/controls/src/rebind.rs`: `RebindOp::Add` / `Remove`; command is
+  `seq|action|add|Key` or `seq|action|remove|Key` (the old 3-part
+  `seq|action|key` is still read as `add`). `apply_rebind` adds a key at the
+  end if it is not there yet and removes all copies on `remove`; an empty key
+  list is allowed (row shows `Unbound`).
+- `crates/runtime/src/bridge.rs`: logs `settings: rebind <action> add <key>`
+  or `remove <key>` and resyncs input, so every key of the action is driven
+  (input tests pass; log went from 145 to 146 keys / 526 to 527 targets).
+- `lua/falsekeys.luau`: the page keeps the key list per action from the
+  `bindings` field. During capture the prompt reads `Press a key to add or
+  remove it, Delete resets, Backspace cancels`; a key already on the action
+  removes it, a new key adds it. The `open_keybinds` shortcut opens the page
+  from any of its keys.
+- Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
+  falsekeys-runtime` 4 passed, release build OK.
+
 ## Test log
+
+### 2026-12-19: multiple keys per action
+
+- Installed DLL + script, restarted the game from VODKA 0.8.1 launcher (game
+  pid 20108). `falsekeys.log` startup, hooks and `input: controls started` OK;
+  `vise.log` no errors from the script; F12 opened the Keybinds page.
+- Vehicles tab, `Exit Vehicle  F`: Enter (`multi_capture.jpg`) showed the new
+  prompt; `R` gave `Exit Vehicle  F + R` (`multi_add.jpg`), log
+  `settings: rebind veh_exit add R in 'Profile 1' (from screen, seq 29)`,
+  `keybinds.json` `"veh_exit": ["F", "R"]`, input log 146 keys / 527 targets.
+- Enter then `F` removed it: row `R` (`multi_remove.jpg`), log `rebind veh_exit
+  remove F ... seq 30`, `["R"]`. Enter then `R` gave `Unbound`
+  (`multi_unbound.jpg`, seq 31); Enter then Delete reset the row to `F`
+  (`multi_final.jpg`, log `reset veh_exit to defaults ... seq 32`).
+- Not tested: pressing two keys at once in game for one action (input pipeline
+  tests and the log count cover the bindings), adding a mouse button to a row
+  with the new command, and the `open_keybinds` shortcut with several keys.
 
 ### 2026-12-19: Keybinds menu shortcut
 

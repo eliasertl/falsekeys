@@ -84,14 +84,18 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 - The bridge payload also carries `bindings`, a flat string of the active
   profile: `action_id=Key1|Key2;...` (`Settings::bindings_field`). The page
   parses this to show the keys of each row.
-- Rebind flow (page -> DLL): pick a row, press a key. The page writes
-  `vise.storage.set("rebind", "seq|action_id|Key Name")` to VISE's per-script
-  storage file, `%LOCALAPPDATA%\VODKA\scripts\.data\falsekeys.json`. The DLL
-  polls that file every 250 ms (`crates/controls/src/rebind.rs`), applies a
-  command only when `seq` is new, writes `keybinds.json`, reads it back as the
-  live settings, logs `settings: rebind ...` and publishes the status at once.
-  Backspace cancels a capture; the mouse wheel is not captured. Delete during
-  a capture resets that row to its default key.
+- Rebind flow (page -> DLL): pick a row, press a key. An action can hold
+  several keys (`Attack = Left Click + R`). A key that is not on the action
+  yet is added; a key that is already on the action is removed. The page
+  writes `vise.storage.set("rebind", "seq|action_id|add|Key Name")` or
+  `seq|action_id|remove|Key Name` to VISE's per-script storage file,
+  `%LOCALAPPDATA%\VODKA\scripts\.data\falsekeys.json`. The DLL polls that
+  file every 250 ms (`crates/controls/src/rebind.rs`), applies a command only
+  when `seq` is new, writes `keybinds.json`, reads it back as the live
+  settings, logs `settings: rebind <action> add <key>` or `remove <key>` and
+  publishes the status at once. Backspace cancels a capture; the mouse wheel
+  is not captured. Delete during a capture resets that row to its default
+  keys.
 - Reset flow (page -> DLL): the page writes `vise.storage.set("reset",
   "seq|action ids")` or `seq|*` for every action, under the storage key
   `reset`. The DLL polls the same file, applies the new command once, restores

@@ -20,8 +20,11 @@ push one at a time. Update this file when an item is done or changes.
       Camera, menus/native keys, map, weapon wheel and minigames stay in item
       11; actions that need the native key path or weapon equip are left out
       and listed in the log.
-- [ ] 4. **Multiple keys per action** — one action can hold several keys (for
-      example Attack = Left Click + R), in the data model and the screen.
+- [x] 4. **Multiple keys per action** — done: an action holds several keys
+      (`Attack = Left Click + R`). During capture, a new key is added and a
+      key already on the action is removed; rows show `Key1 + Key2`.
+      Rebinds send `add` or `remove`, the input pipeline sends every key, and
+      the `open_keybinds` shortcut opens the page from any of its keys.
 - [x] 5. **Profiles** — done: Settings tab has `Active Profile` (left/right
       switch), `Profile Name` (rename to premade names or the current name),
       `New Profile` (copies the active profile to the next `Profile N` name)
