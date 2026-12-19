@@ -33,16 +33,157 @@ const KEY_DOWN: u8 = 0x80;
 /// How long one mouse-wheel notch holds its key, and the gap before the next.
 const WHEEL_MS: u64 = 120;
 const WHEEL_GAP_MS: u64 = 130;
-/// The interaction actions the game reads through its own input listeners, and
-/// the spare keys their native mapping lists hold (truekeys' F22 / F21).
-const NATIVE_KEYS: [(&str, u16); 7] = [
-    ("ENTER", 0x85),
-    ("CONTEXT", 0x85),
-    ("CONTEXT_Y", 0x85),
-    ("LOOT", 0x85),
-    ("TALK", 0x85),
-    ("INTERACT_LOCKON_Y", 0x85),
-    ("PICKUP", 0x84),
+/// The game actions truekeys binds as native keys on foot (its `[native]`
+/// section: the on-foot keys, the F16 to F23 keys and the extra actions of
+/// each on-foot pad button), with the key code each native mapping list holds
+/// and an optional second key (0: the same key; focus mode holds two keys, as
+/// the pad's L3 + R3). The actions share a key the way truekeys' section
+/// does: the key truekeys binds them to (Space, F, Mouse1, ...) or one of its
+/// spare keys (F17 to F24). falsekeys queues the key edges in the game's own
+/// input queue, so no physical key has to carry them. TOGGLE_HOLSTER is on its
+/// own spare key (F24) because falsekeys' holster key is not the wheel key.
+const NATIVE_KEYS: &[(&str, u16, u16)] = &[
+    // Space: jump
+    ("JUMP", 0x20, 0),
+    ("DIVE_ASCEND", 0x20, 0),
+    ("PARACHUTE_DEPLOY", 0x20, 0),
+    ("PARACHUTE_SMOKE", 0x20, 0),
+    ("COVER_TRANSITION", 0x20, 0),
+    ("MELEE_BLOCK", 0x20, 0),
+    ("MELEE_COUNTER", 0x20, 0),
+    ("SKIP_SEQUENCE", 0x20, 0),
+    ("CONTEXT_A", 0x20, 0),
+    ("THROWABLE_DECREASE_THROW_SPEED", 0x20, 0),
+    ("PICKUP_CARRIABLE", 0x20, 0),
+    ("REVIVE", 0x20, 0),
+    ("CATCH", 0x20, 0),
+    ("CONTEXT_ACTION_ALT", 0x20, 0),
+    // Left Ctrl: crouch
+    ("DUCK", 0xA2, 0),
+    ("DIVE", 0xA2, 0),
+    ("CONTEXT_B", 0xA2, 0),
+    ("CONTEXT_ACTION", 0xA2, 0),
+    ("PING_REMOVE_OBJECTIVE", 0xA2, 0),
+    ("THROWABLE_ACTION", 0xA2, 0),
+    // Backspace: rest
+    ("DYNAMIC_REST_SCENARIO", 0x08, 0),
+    // Left Shift: sprint (and bicycle sprint)
+    ("SPRINT", 0xA0, 0),
+    ("VEH_PUSHBIKE_SPRINT_ALT", 0xA0, 0),
+    // F: enter vehicle, quick swap, parachute detach
+    ("ENTER", 0x46, 0),
+    ("QUICK_SWAP_WEAPON", 0x46, 0),
+    ("PARACHUTE_DETACH", 0x46, 0),
+    // Q: cover
+    ("COVER", 0x51, 0),
+    ("COVER_AIM", 0x51, 0),
+    ("SPECIAL_ABILITY_ACTION", 0x51, 0),
+    ("PARACHUTE_BRAKE_LEFT", 0x51, 0),
+    // R: reload, melee fire / grapple, throw cancel
+    ("RELOAD", 0x52, 0),
+    ("MELEE_FIRE", 0x52, 0),
+    ("MELEE_FIRE_HOLD_ON", 0x52, 0),
+    ("MELEE_GRAPPLE", 0x52, 0),
+    ("MELEE_GRAPPLE_HOLD_ON", 0x52, 0),
+    ("MELEE_GRAPPLE_AUTO_GRAB", 0x52, 0),
+    ("MELEE_GRAPPLE_RELEASE", 0x52, 0),
+    ("THROW_CANCEL", 0x52, 0),
+    ("CONTEXT_X", 0x52, 0),
+    // Tab: weapon wheel
+    ("OPEN_WHEEL_MENU", 0x09, 0),
+    ("ID_34B", 0x09, 0),
+    ("PREV_CAMERA", 0x09, 0),
+    ("PARACHUTE_TOGGLE_HOLSTER", 0x09, 0),
+    // F24 (own spare key): holster
+    ("TOGGLE_HOLSTER", 0x87, 0),
+    // G: quick throw
+    ("QUICK_THROW", 0x47, 0),
+    ("QUICK_THROW_AIM", 0x47, 0),
+    // T: detonate
+    ("DETONATE", 0x54, 0),
+    // B: ping
+    ("PING", 0x42, 0),
+    // N: phone
+    ("PHONE", 0x4E, 0),
+    // Z: radar
+    ("SELECT_RADAR_MODE", 0x5A, 0),
+    ("MAINTAIN_RADAR_MODE", 0x5A, 0),
+    ("REVEAL_HUD", 0x5A, 0),
+    // C: look behind
+    ("LOOK_BEHIND", 0x43, 0),
+    // M: map
+    ("MAP", 0x4D, 0),
+    ("MULTIPLAYER_INFO", 0x4D, 0),
+    ("PLAYER_TASKLOG", 0x4D, 0),
+    ("REGULAR_RADAR", 0x4D, 0),
+    ("SCRIPT_SELECT", 0x4D, 0),
+    // Left mouse button: attack / draw
+    ("ATTACK", 0x01, 0),
+    ("DRAW_WEAPON", 0x01, 0),
+    // Right mouse button: aim
+    ("AIM", 0x02, 0),
+    ("INTERACT_LOCKON", 0x02, 0),
+    ("MELEE_STRAFE", 0x02, 0),
+    // F16: switch shoulder
+    ("SWITCH_SHOULDER", 0x7F, 0),
+    // F17 / F18: scope and binocular zoom
+    ("SNIPER_ZOOM_IN_SECONDARY", 0x80, 0),
+    ("SNIPER_ZOOM_OUT_SECONDARY", 0x81, 0),
+    // F19: aim down the sight
+    ("ACCURATE_AIM", 0x82, 0),
+    // F20: next camera
+    ("NEXT_CAMERA", 0x83, 0),
+    // F21: pickup
+    ("PICKUP", 0x84, 0),
+    // F22: interact / loot / talk / carry
+    ("CONTEXT", 0x85, 0),
+    ("CONTEXT_Y", 0x85, 0),
+    ("LOOT", 0x85, 0),
+    ("TALK", 0x85, 0),
+    ("INTERACT_LOCKON_Y", 0x85, 0),
+    ("PARACHUTE_BRAKE_RIGHT", 0x85, 0),
+    // F23: the punches and grapple attacks
+    ("MELEE_ATTACK", 0x86, 0),
+    ("MELEE_ATTACK_HOLD_ON", 0x86, 0),
+    ("MELEE_ATTACK_LIGHT", 0x86, 0),
+    ("MELEE_ATTACK_HEAVY", 0x86, 0),
+    ("MELEE_ATTACK_COMBO", 0x86, 0),
+    ("MELEE_GRAPPLE_ATTACK", 0x86, 0),
+    ("MELEE_GRAPPLE_ATTACK_HOLD_ON", 0x86, 0),
+    ("MELEE_GRAPPLE_ATTACK_LIGHT", 0x86, 0),
+    ("MELEE_GRAPPLE_ATTACK_HEAVY", 0x86, 0),
+    // Right / Up / Down arrow: the rest of the pad's D-pad on foot
+    ("OPEN_PHOTO_MODE", 0x27, 0),
+    ("SHOW_SWITCH_CHARACTER", 0x27, 0),
+    ("TAG_TARGET", 0x27, 0),
+    ("SWITCH_FIRING_MODE", 0x27, 0),
+    ("WEAPON_SPECIAL_TWO", 0x27, 0),
+    ("QUICK_USE_ITEM", 0x27, 0),
+    ("OPEN_POCKET_MENU", 0x27, 0),
+    ("PHONE_RESPOND", 0x26, 0),
+    ("PHONE_CAMERA_TAP", 0x26, 0),
+    ("TOGGLE_WEAPON_SCOPE", 0x26, 0),
+    ("WEAPON_SPECIAL", 0x26, 0),
+    ("INTERACT_OPTION1", 0x26, 0),
+    ("SCRIPT_PAD_UP", 0x26, 0),
+    ("DROP_WEAPON", 0x28, 0),
+    ("CINEMATIC_CAM_EXIT", 0x28, 0),
+    ("INTERACT_OPTION2", 0x28, 0),
+    ("SCRIPT_PAD_DOWN", 0x28, 0),
+    // Focus mode: Caps Lock and F14 held together (the pad's L3 + R3)
+    ("SPECIAL_ABILITY", 0x14, 0x7D),
+];
+
+/// Native actions whose prompts listen on the pad's Y button itself: while any
+/// of them is wanted, the pad-Y source (0x3004, pad device 1) is held in the
+/// game's input queue too.
+const PAD_Y_ACTIONS: [&str; 6] = [
+    "ENTER",
+    "CONTEXT",
+    "CONTEXT_Y",
+    "LOOT",
+    "TALK",
+    "INTERACT_LOCKON_Y",
 ];
 
 struct CompiledBinding {
@@ -53,10 +194,11 @@ struct CompiledBinding {
 struct InputState {
     hashes: Vec<u32>,
     bindings: Vec<CompiledBinding>,
-    native_want: BTreeMap<usize, u16>,
-    /// The ENTER action: while it is wanted, the pad's Y button (the source of
-    /// the game's "Y OPEN" style prompts) is held in the input queue too.
-    pad_y_action: Option<usize>,
+    native_want: BTreeMap<usize, (u16, u16)>,
+    /// The actions that watch the pad's Y button (the game's "Y OPEN" style
+    /// prompts): while any of them is wanted, the pad's Y button is held in
+    /// the input queue too.
+    pad_y_actions: Vec<usize>,
     native: native::Native,
     last: BTreeMap<usize, f32>,
     hist: BTreeMap<usize, Vec<(f32, u32)>>,
@@ -164,20 +306,35 @@ fn start() -> Result<(), String> {
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
-    let native_want: BTreeMap<usize, u16> = NATIVE_KEYS
-        .iter()
-        .filter_map(|&(name, key)| resolve_name(&hashes, name).map(|id| (id, key)))
-        .collect();
+    let mut native_want: BTreeMap<usize, (u16, u16)> = BTreeMap::new();
+    let mut native_missing = Vec::new();
+    for &(name, key, second) in NATIVE_KEYS {
+        match resolve_name(&hashes, name) {
+            Some(id) => {
+                native_want.insert(id, (key, if second == 0 { key } else { second }));
+            }
+            None => native_missing.push(name),
+        }
+    }
     log::line(&format!(
-        "input: native keys for {} interaction action(s)",
+        "input: native keys for {} on-foot action(s)",
         native_want.len()
     ));
-    let pad_y_action = resolve_name(&hashes, "ENTER");
+    if !native_missing.is_empty() {
+        log::line(&format!(
+            "input: native key action(s) not in this build's table: {}",
+            native_missing.join(", ")
+        ));
+    }
+    let pad_y_actions: Vec<usize> = PAD_Y_ACTIONS
+        .iter()
+        .filter_map(|name| resolve_name(&hashes, name))
+        .collect();
     let mut state = InputState {
         hashes,
         bindings: Vec::new(),
         native_want,
-        pad_y_action,
+        pad_y_actions,
         native: native::Native::default(),
         last: BTreeMap::new(),
         hist: BTreeMap::new(),
@@ -413,18 +570,20 @@ fn tick() {
         }
     }
 
-    // Native key path: hold the spare key of each interaction action while the
+    // Native key path: hold the key of each on-foot native action while the
     // action is active, queueing the key edges for the game's own input queue.
     // The game then drives these actions itself, row and listeners; the mod's
     // row copy must not answer for them, or the game skips their update.
     let mut held_native: Vec<u16> = Vec::new();
     let mut pad_y = false;
-    for (&id, &key) in &state.native_want {
+    for (&id, &(key, second)) in &state.native_want {
         if values.get(&id).copied().unwrap_or(0.0).abs() > 0.0 {
-            if !held_native.contains(&key) {
-                held_native.push(key);
+            for k in [key, second] {
+                if !held_native.contains(&k) {
+                    held_native.push(k);
+                }
             }
-            if state.pad_y_action == Some(id) {
+            if state.pad_y_actions.contains(&id) {
                 pad_y = true;
             }
         }

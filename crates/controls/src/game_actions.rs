@@ -11,9 +11,12 @@
 //! function (including its `@` stick groups). truekeys is credited in NOTICE.
 //!
 //! A negative value is a stick half (up / left = -1); several keys on one game
-//! action add up, so W and S cancel out. Actions whose truekeys path uses a
-//! native key binding or the weapon equip function are left empty here; they
-//! come in the menus / mouse / weapons step.
+//! action add up, so W and S cancel out. The on-foot native keys of truekeys'
+//! `[native]` section are in `input.rs` (`NATIVE_KEYS`): those game actions
+//! are driven by the game itself from a key falsekeys queues into its input
+//! queue, and the other on-foot actions still go as values. Actions whose
+//! truekeys path uses the weapon equip function are left empty here; they
+//! come in the weapons step.
 
 /// One game action and the value this binding gives it.
 pub type Target = (&'static str, f32);
@@ -372,7 +375,6 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("PARACHUTE_DETACH", 1.0),
         ],
         "interact" => &[
-            ("ENTER", 1.0),
             ("CONTEXT", 1.0),
             ("CONTEXT_Y", 1.0),
             ("LOOT", 1.0),
@@ -395,6 +397,16 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("MELEE_GRAPPLE_RELEASE", 1.0),
             ("THROW_CANCEL", 1.0),
             ("CONTEXT_X", 1.0),
+            // truekeys [foot] R = key:F23: the punches and grapple attacks too
+            ("MELEE_ATTACK", 1.0),
+            ("MELEE_ATTACK_HOLD_ON", 1.0),
+            ("MELEE_ATTACK_LIGHT", 1.0),
+            ("MELEE_ATTACK_HEAVY", 1.0),
+            ("MELEE_ATTACK_COMBO", 1.0),
+            ("MELEE_GRAPPLE_ATTACK", 1.0),
+            ("MELEE_GRAPPLE_ATTACK_HOLD_ON", 1.0),
+            ("MELEE_GRAPPLE_ATTACK_LIGHT", 1.0),
+            ("MELEE_GRAPPLE_ATTACK_HEAVY", 1.0),
         ],
         "weapon_wheel" => &[
             ("OPEN_WHEEL_MENU", 1.0),
@@ -449,7 +461,21 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("SCRIPT_PAD_UP", 1.0),
         ],
         // On Foot: Combat
-        "attack" => &[("ATTACK", 1.0), ("DRAW_WEAPON", 1.0)],
+        // truekeys [melee] left click = key:F23; the game only takes the
+        // punches from a native key while unarmed
+        "attack" => &[
+            ("ATTACK", 1.0),
+            ("DRAW_WEAPON", 1.0),
+            ("MELEE_ATTACK", 1.0),
+            ("MELEE_ATTACK_HOLD_ON", 1.0),
+            ("MELEE_ATTACK_LIGHT", 1.0),
+            ("MELEE_ATTACK_HEAVY", 1.0),
+            ("MELEE_ATTACK_COMBO", 1.0),
+            ("MELEE_GRAPPLE_ATTACK", 1.0),
+            ("MELEE_GRAPPLE_ATTACK_HOLD_ON", 1.0),
+            ("MELEE_GRAPPLE_ATTACK_LIGHT", 1.0),
+            ("MELEE_GRAPPLE_ATTACK_HEAVY", 1.0),
+        ],
         "aim" => &[("AIM", 1.0), ("INTERACT_LOCKON", 1.0), ("MELEE_STRAFE", 1.0)],
         "focus_mode" => &[("SPECIAL_ABILITY", 1.0)],
         "switch_shoulder" => &[("SWITCH_SHOULDER", 1.0)],
@@ -460,8 +486,11 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
         "weapon_next" => &[("SELECT_NEXT_WEAPON", 1.0)],
         // On Foot: Camera
         "look_behind" => &[("LOOK_BEHIND", 1.0)],
-        "next_camera" => &[("NEXT_CAMERA", 1.0)],
-        "zoom_in" => &[("SNIPER_ZOOM_IN_SECONDARY", 1.0)],
+        // truekeys [aim] V = key:F19 (aim down the sight while aiming); on foot
+        // the game ignores ACCURATE_AIM and changes the camera
+        "next_camera" => &[("NEXT_CAMERA", 1.0), ("ACCURATE_AIM", 1.0)],
+        // truekeys [aim] WheelUp = key:F17 tap:key:F19
+        "zoom_in" => &[("SNIPER_ZOOM_IN_SECONDARY", 1.0), ("ACCURATE_AIM", 1.0)],
         "zoom_out" => &[("SNIPER_ZOOM_OUT_SECONDARY", 1.0)],
         // On Foot: Parachute
         "para_pitch_forward" => &[

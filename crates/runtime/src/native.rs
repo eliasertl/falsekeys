@@ -17,17 +17,23 @@
 //! keyboard state buffers differ. VODKA's keyboard stand-in keeps them equal,
 //! so falsekeys queues the key edges itself, as truekeys does (`push_key`):
 //! a key-down event when the action starts and a key-up event when it ends.
-//! The native actions use spare keys (F21, F22) so they do not collide with
-//! the physical keys the stand-in pad and the value rows already carry.
+//! The actions and their keys are truekeys' `[native]` on-foot entries: the
+//! keys truekeys binds the on-foot groups to (Space, F, Mouse1, ...) and its
+//! spare keys F17 to F24. falsekeys queues every key edge itself, so it can
+//! use the same codes without a physical key carrying them; a two-key action
+//! (focus mode: Caps Lock and F14, as the pad's L3 + R3) fills its first
+//! entry with the first key and the rest with the second (truekeys' combo
+//! rule).
 //!
 //! The game's input listeners (prompts and the like) are filed by input
 //! source. The "Y OPEN" / "Y CLOSE" style prompts watch the pad's Y button
 //! (source 0x3004 on pad device 1) itself, so no action list can move them to
-//! a key: while the ENTER action is wanted (the interact key and the enter
-//! vehicle key), falsekeys also holds that pad-Y source in the game's input
-//! queue. The prompt then answers the key like the pad button.
+//! a key: while a Y action is wanted (ENTER for vehicles; CONTEXT, CONTEXT_Y
+//! and the other Y interactions for the interact key), falsekeys also holds
+//! that pad-Y source in the game's input queue. The prompt then answers the
+//! key like the pad button.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::hooks;
 use crate::log;
@@ -114,16 +120,18 @@ unsafe fn push_key(base: usize, dev: u8, code: u16, down: bool) {
 
 /// The native bindings in place in the game.
 pub struct Native {
-    /// Game action id -> (key code, [(our list, the game's list it replaced)]).
-    keybound: BTreeMap<usize, (u16, Vec<(usize, usize)>)>,
-    /// Source lists allocated so far, keyed by (key, count, third fields): the
-    /// game rebuilds the mappings now and then, and the same list can be put
-    /// back without allocating another one.
-    lists: BTreeMap<(u16, Vec<u32>), usize>,
+    /// Game action id -> ((key code, second key code), [(our list, the game's
+    /// list it replaced)]).
+    keybound: BTreeMap<usize, ((u16, u16), Vec<(usize, usize)>)>,
+    /// Source lists allocated so far, keyed by (key, second key, third
+    /// fields): the game rebuilds the mappings now and then, and the same list
+    /// can be put back without allocating another one.
+    lists: BTreeMap<(u16, u16, Vec<u32>), usize>,
     /// The keyboard device's id (32 or more: not registered yet).
     pub kb_dev: u8,
-    /// Action ids already reported as having no mapping in this control scheme.
-    warned: BTreeSet<usize>,
+    /// How many wanted actions had no mapping in this control scheme the last
+    /// time this was logged (0: all of them have one).
+    unpapped_logged: usize,
     unregistered_logged: bool,
     /// Frames left to tell the game its input listeners are stale.
     relisten: u8,
@@ -141,7 +149,7 @@ impl Default for Native {
             keybound: BTreeMap::new(),
             lists: BTreeMap::new(),
             kb_dev: 0xFF,
-            warned: BTreeSet::new(),
+            unpapped_logged: 0,
             unregistered_logged: false,
             relisten: 0,
             virt_down: Vec::new(),
@@ -152,18 +160,18 @@ impl Default for Native {
 }
 
 impl Native {
-    /// Applies `want` (game action id -> key code): attaches the game's
-    /// keyboard device when it is not attached, restores actions that are no
-    /// longer wanted or whose key changed, and points each wanted action's
-    /// mapping at a source list that holds the key. Marks the routing dirty
-    /// when anything changed. Ported from truekeys' KEYBIND block.
-    pub fn apply(&mut self, base: usize, want: &BTreeMap<usize, u16>) {
+    /// Applies `want` (game action id -> (key code, second key code)): attaches
+    /// the game's keyboard device when it is not attached, restores actions
+    /// that are no longer wanted or whose key changed, and points each wanted
+    /// action's mapping at a source list that holds the keys. Marks the routing
+    /// dirty when anything changed. Ported from truekeys' KEYBIND block.
+    pub fn apply(&mut self, base: usize, want: &BTreeMap<usize, (u16, u16)>) {
         unsafe {
             self.apply_unsafe(base, want);
         }
     }
 
-    unsafe fn apply_unsafe(&mut self, base: usize, want: &BTreeMap<usize, u16>) {
+    unsafe fn apply_unsafe(&mut self, base: usize, want: &BTreeMap<usize, (u16, u16)>) {
         if base == 0 {
             return;
         }
@@ -219,19 +227,16 @@ impl Native {
         // Not while the game has a full rebind pending (it would replace the
         // mappings).
         let rebind_pending = ((base + MAPPER as usize + 0x2788) as *const u8).read_volatile() != 0;
+        let mut unpapped = 0usize;
         if !rebind_pending {
-            for (&id, &key) in want {
+            for (&id, &(key, second)) in want {
                 let maps = mappings(base, id);
                 if maps.is_empty() {
-                    if self.warned.insert(id) {
-                        log::line(&format!(
-                            "native: action id {id:#x} has no mapping in this control scheme; skipped"
-                        ));
-                    }
+                    unpapped += 1;
                     continue;
                 }
                 let known = self.keybound.contains_key(&id);
-                let rec = self.keybound.entry(id).or_insert((key, Vec::new()));
+                let rec = self.keybound.entry(id).or_insert(((key, second), Vec::new()));
                 for m in maps {
                     let cur = ((m + 0x10) as *const usize).read_unaligned();
                     if rec.1.iter().any(|&(mine, _)| mine == cur) {
@@ -249,7 +254,7 @@ impl Native {
                     for i in 0..count {
                         thirds.push(((entries + 12 * i + 8) as *const u32).read_unaligned());
                     }
-                    let list = match self.lists.get(&(key, thirds.clone())) {
+                    let list = match self.lists.get(&(key, second, thirds.clone())) {
                         Some(&list) => list,
                         None => {
                             let alloc_fn: unsafe extern "system" fn(usize, usize) -> usize =
@@ -262,10 +267,11 @@ impl Native {
                             ((list + 4) as *mut u32).write_unaligned(count as u32);
                             ((list + 8) as *mut usize).write_unaligned(list + 0x10);
                             for (i, &third) in thirds.iter().enumerate() {
+                                let kc = if i == 0 { key } else { second };
                                 ((list + 0x10 + 12 * i) as *mut [u32; 3])
-                                    .write_unaligned([u32::from(key), 0xF000, third]);
+                                    .write_unaligned([u32::from(kc), 0xF000, third]);
                             }
-                            self.lists.insert((key, thirds), list);
+                            self.lists.insert((key, second, thirds), list);
                             list
                         }
                     };
@@ -286,6 +292,12 @@ impl Native {
                     }
                 }
             }
+            if unpapped > 0 && self.unpapped_logged != unpapped {
+                log::line(&format!(
+                    "native: {unpapped} action(s) have no mapping in this control scheme yet; skipped (tried again each frame)"
+                ));
+            }
+            self.unpapped_logged = unpapped;
         }
 
         if changed {
