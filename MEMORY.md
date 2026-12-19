@@ -587,7 +587,60 @@ tested piece of work.
     in this save), TOGGLE_HOLSTER with a weapon drawn, and phone list
     navigation (no visible selection highlight in the phone screenshot).
 
+## Map wheel zoom (2026-12-19)
+
+- New `crates/runtime/src/map.rs`, a zoom-only port of truekeys' `worldmap.rs`
+  (GPL-3.0): hooks the map update's `call` to the camera getter
+  (`CAMERA_CALL` 0x0232_2EC3 -> `CAMERA_GET` 0x0232_4020) through a naked stub
+  (`camera_stub`, notes the handler in rsi) into `camera_fetched`. It calls the
+  getter, records the time a drawn map camera was seen (`SEEN_MS`), and when
+  zoom notches are queued applies them through the map's own zoom function
+  `ZOOM_ABOUT` 0x022D_AF20 (eased per frame: `NOTCH_LN` 1.25 per notch,
+  `ZOOM_EASE_MS` 60 ms, about the screen's centre), then `AFTER_MOVE`
+  0x022C_9BE0, the manager's idle reset `IDLE_RESET` 0x022D_DFC0 (manager at
+  `MANAGER` 0x074F_C260) and the handler's moved flag `MARK_MOVED`
+  0x0232_4120. In an interior's view (`+0x3CC`) queued zoom is dropped (the
+  wheel-down leave-interior step of truekeys is not ported). `PROLOGUES`
+  checks the first bytes of the four called functions; a mismatching build
+  logs `map: map functions do not match the supported build; wheel zoom is
+  off` and leaves the map alone. `set_base` is called from `hooks::install`.
+- `hooks.rs`: new `CallSite` for the map camera call; `Installed.map` logs
+  `map camera on` in the hooks line.
+- `input.rs`: `on_map` state = `menu && map::open(now, 300)` (camera seen in
+  the last 300 ms). On the map, wheel notches go to `map::zoom` instead of
+  being turned into WHEEL_UP/WHEEL_DOWN key presses (truekeys' `[map]` clears
+  WheelUp/WheelDown), so they do not also push FRONTEND_UP/DOWN in menus.
+  Opening the map drops the pending wheel queue; closing clears the zoom
+  (`map::clear`). Logs `input: map open` / `input: map closed`.
+- Unit tests: runtime now 8 (map `zoom_step` ease and `exp` factors ported
+  from truekeys).
+- Tested in the real game (pid 34532, log has `map camera on`, no errors):
+  M opened the map (`input: map open`); 3 wheel-up notches zoomed in (view
+  went from the whole Shore Dr / Ocean Beach overview to a closer street
+  view; `.local/map_before.jpg` -> `.local/map_in2.jpg`); 5 wheel-down
+  notches zoomed out past the opening view (islands Casanova / Starfish /
+  Ocean Beach visible, `.local/map_out.jpg`); Esc closed the map
+  (`input: map closed`, `input: state gameplay`); re-opening and 4 notches
+  up zoomed in again (`.local/map_reopen.jpg`). No legend / tab change from
+  the wheel.
+- Not tested: interior map views (leave-interior on wheel down not ported),
+  the map's mouse cursor/drag pan/keyboard pan, shops, in-car map; only
+  scroll in/out on the world map was checked.
+
 ## Test log
+
+### 2026-12-19: map wheel zoom
+
+- Built release, 40 controls + 8 runtime tests pass; installed DLL; started
+  VODKA 0.8.1 launcher via posted window clicks (the cursor was clipped to
+  another monitor in this session), game pid 34532. `falsekeys.log`:
+  `hooks: ... map camera on`, `input: map open`, `input: map closed`, no
+  errors.
+- M opened the map; 3 wheel-up notches zoomed in, 5 wheel-down notches zoomed
+  out (islands visible), Esc closed the map back to gameplay, re-opening and 4
+  notches up zoomed in again. Screenshots `.local/map_before.jpg`,
+  `.local/map_in2.jpg`, `.local/map_out.jpg`, `.local/map_closed.jpg`,
+  `.local/map_reopen.jpg`.
 
 ### 2026-12-19: Shift camera fix, state-gated native keys, aim layer
 

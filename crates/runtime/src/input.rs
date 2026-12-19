@@ -20,6 +20,7 @@ use falsekeys_controls::settings::Settings;
 use crate::game;
 use crate::hooks;
 use crate::log;
+use crate::map;
 use crate::native;
 use crate::win::{self, Hwnd};
 
@@ -476,6 +477,8 @@ struct InputState {
     in_menu: bool,
     /// Whether the cellphone HUD was visible (its keys work beside gameplay).
     phone_on: bool,
+    /// Whether the world map was open and drawn (the wheel zooms the map).
+    on_map: bool,
 }
 
 static STATE: Mutex<Option<InputState>> = Mutex::new(None);
@@ -561,11 +564,12 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
         if installed.lookup { "on" } else { "OFF" },
+        if installed.map { "on" } else { "OFF" },
     ));
     for note in notes {
         log::line(&format!("hooks: {note}"));
@@ -632,6 +636,7 @@ fn start() -> Result<(), String> {
         wheel_next: 0,
         in_menu: false,
         phone_on: false,
+        on_map: false,
     };
     recompile(&mut state, &settings);
     if let Ok(mut guard) = STATE.lock() {
@@ -834,23 +839,6 @@ fn tick() {
         hook_wheel(hwnd);
     }
 
-    // Scroll notches become key presses one at a time: each press lasts
-    // WHEEL_MS, then the key is up for a gap before the next; at most two
-    // notches wait.
-    let wheel = WHEEL_STEPS.swap(0, Ordering::Relaxed);
-    if wheel != 0 {
-        if state.wheel_queue.signum() != wheel.signum() {
-            state.wheel_queue = 0;
-        }
-        state.wheel_queue = (state.wheel_queue + wheel).clamp(-2, 2);
-    }
-    if state.wheel_queue != 0 && now >= state.wheel_next {
-        let i = if state.wheel_queue > 0 { 0 } else { 1 };
-        state.wheel_until[i] = now + WHEEL_MS;
-        state.wheel_next = now + WHEEL_MS + WHEEL_GAP_MS;
-        state.wheel_queue -= state.wheel_queue.signum();
-    }
-
     // The state the game is in decides which native keys are pushed: a key of
     // another state would leak into gameplay (Shift's stats key pressed C and
     // looked behind, Enter jumped, Backspace crouched).
@@ -863,6 +851,44 @@ fn tick() {
     if phone != state.phone_on {
         state.phone_on = phone;
         log::line(if phone { "input: phone open" } else { "input: phone closed" });
+    }
+
+    // The world map: while its camera was drawn within the last 300 ms the
+    // wheel zooms the map (truekeys' [map] section clears WheelUp/WheelDown
+    // and zooms through the map's own camera instead).
+    let on_map = menu && map::open(now, 300);
+    if on_map != state.on_map {
+        state.on_map = on_map;
+        if on_map {
+            state.wheel_queue = 0;
+            state.wheel_until = [0; 2];
+        } else {
+            map::clear();
+        }
+        log::line(if on_map { "input: map open" } else { "input: map closed" });
+    }
+
+    // Scroll notches become key presses one at a time: each press lasts
+    // WHEEL_MS, then the key is up for a gap before the next; at most two
+    // notches wait. On the map they go to the map zoom instead.
+    let wheel = WHEEL_STEPS.swap(0, Ordering::Relaxed);
+    if on_map {
+        if wheel != 0 {
+            map::zoom(wheel as f32);
+        }
+    } else {
+        if wheel != 0 {
+            if state.wheel_queue.signum() != wheel.signum() {
+                state.wheel_queue = 0;
+            }
+            state.wheel_queue = (state.wheel_queue + wheel).clamp(-2, 2);
+        }
+        if state.wheel_queue != 0 && now >= state.wheel_next {
+            let i = if state.wheel_queue > 0 { 0 } else { 1 };
+            state.wheel_until[i] = now + WHEEL_MS;
+            state.wheel_next = now + WHEEL_MS + WHEEL_GAP_MS;
+            state.wheel_queue -= state.wheel_queue.signum();
+        }
     }
 
     let table = read_game_keyboard(base);
