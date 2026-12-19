@@ -44,7 +44,8 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 - Plugin data folder: `%LOCALAPPDATA%\falsekeys`
   - `keybinds.json`: settings, schema version 1.
   - `falsekeys.log`: plugin log (startup line, settings, errors).
-  - `status.json`: last status written by the DLL.
+  - `status.json`: last status written by the DLL (running, version, profile,
+    bindings, pid, updated, seq).
 - Bridge: VISE's Luau sandbox has no file access. The DLL writes its status
   JSON every second to VISE's command mailbox,
   `%LOCALAPPDATA%\VISE\custom_menu_cmd.json`, with `"owner":"falsekeys"` and a
@@ -73,9 +74,15 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 - `version`: must be `1`.
 - `activeProfile`: profile name; must exist in `profiles`.
 - `profiles`: profile name -> (action id -> array of key names).
-- If the file is missing, the DLL creates it with defaults. If it is invalid,
-  the DLL logs the reason, leaves the file untouched, and uses defaults in
-  memory.
+- If the file is missing, the DLL creates it with defaults from the action
+  table (`crates/controls/src/actions.rs`). If it is invalid, the DLL logs the
+  reason, leaves the file untouched, and uses defaults in memory.
+- Action ids and their default keys live in `crates/controls/src/actions.rs`.
+  The screen layout in `lua/falsekeys.luau` lists the same ids under its tabs
+  and groups; keep the two in step.
+- The bridge payload also carries `bindings`, a flat string of the active
+  profile: `action_id=Key1|Key2;...` (`Settings::bindings_field`). The page
+  parses this to show the keys of each row.
 
 ## Build and test commands
 
@@ -113,13 +120,38 @@ cargo test -p falsekeys-runtime
 7. **Update notes.** Update `MEMORY.md` (what changed, what was tested, the
    result) and `ROADMAP.md` (done or changed items).
 8. **Commit and push.** Commit and push after each tested working piece. Do
-   several small commits while working. Use clear messages about the actual
-   change. Never use the words "milestone" or numbered phases in commit
-   messages. Never commit `AGENTS.local.md`.
+   several small commits while working. Use the commit style below. Never use
+   the words "milestone" or numbered phases in commit messages. Never commit
+   `AGENTS.local.md`.
 9. **Keep this file true.** When the workflow changes (new command, new folder,
    new test step), update `AGENTS.md` in the same commit so it always matches
    how the agent really works. Machine-specific details stay in
    `AGENTS.local.md`.
+
+## Commit style
+
+All commits follow the same simple style:
+
+- One small, single-purpose change per commit (for example docs, then the
+  Rust skeleton, then the Luau page, then the test notes). Split a larger
+  change into commits like this when possible.
+- One short first line that says what the change does, in the imperative and
+  in English: a verb, then the subject. About 8 to 12 words. No prefix, no
+  type tag, no trailing period.
+- No body and no footer lines. No `Co-Authored-By` or tool attribution.
+- Say the actual change in plain words. Do not use "milestone", numbered
+  phases, or vague words like "update" or "fix stuff".
+- Never mention or commit `AGENTS.local.md`, `.local/`, `.screen-watch/` or
+  `target/`.
+
+Examples from this repository:
+
+```
+Add repository docs, license, credits and agent guide
+Add Rust DLL skeleton with settings file and status bridge
+Add VISE Keybinds page reading plugin status from the bridge
+Record real-game test results and overlay handling notes
+```
 
 ## Generic install steps (VODKA + VISE)
 
