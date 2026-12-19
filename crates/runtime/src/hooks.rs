@@ -56,64 +56,6 @@ const HOLD_WATCH_CALL: u32 = 0x04FA_545A;
 const INPUT_UPDATE: u32 = 0x041C_B8E0;
 const INPUT_UPDATE_CALL: u32 = 0x0223_303A;
 
-// Pad writers: the host's keyboard stand-in (VODKA/larp) writes the pad through
-// these; falsekeys drops those writes so the host's stand-in keys (Y = Y, X = X,
-// H = right-stick click, ...) no longer reach the game. The sites are the same
-// ones truekeys hooks for its `host_pad` option.
-const WRITE_BUTTON: u32 = 0x0439_EEB0;
-const WRITE_TRIGGER: u32 = 0x0439_EEF0;
-const WRITE_LEFT_STICK: u32 = 0x001F_EC90;
-const WRITE_RIGHT_STICK: u32 = 0x020C_D2B0;
-const BUTTON_CALLS: [u32; 14] = [
-    0x007A_4339, 0x007A_4350, 0x007A_4364, 0x007A_4378, 0x007A_438C, 0x007A_43A0, 0x007A_43B4,
-    0x007A_43CB, 0x007A_43E2, 0x007A_43F6, 0x007A_440A, 0x007A_4421, 0x007A_4438, 0x007A_444E,
-];
-const LEFT_TRIGGER_CALL: u32 = 0x007A_4494;
-const RIGHT_TRIGGER_CALL: u32 = 0x007A_44DD;
-const LEFT_STICK_CALL: u32 = 0x007A_4671;
-const RIGHT_STICK_CALL: u32 = 0x007A_4689;
-
-#[inline]
-fn host_pad_dropped() -> bool {
-    crate::native::host_pad_dropped()
-}
-
-unsafe extern "system" fn write_button(device: *mut u8, index: u32, raw: u32) {
-    let base = BASE.load(Ordering::Relaxed);
-    let w: unsafe extern "system" fn(*mut u8, u32, u32) =
-        core::mem::transmute(base + WRITE_BUTTON as usize);
-    w(device, index, if host_pad_dropped() { 0 } else { raw });
-}
-
-unsafe extern "system" fn write_trigger(device: *mut u8, axis: u32, raw: f32, dz: f32, limit: f32) {
-    let base = BASE.load(Ordering::Relaxed);
-    let w: unsafe extern "system" fn(*mut u8, u32, f32, f32, f32) =
-        core::mem::transmute(base + WRITE_TRIGGER as usize);
-    w(device, axis, if host_pad_dropped() { 0.0 } else { raw }, dz, limit);
-}
-
-unsafe extern "system" fn write_left_stick(device: *mut u8, x: f32, y: f32) {
-    let base = BASE.load(Ordering::Relaxed);
-    let w: unsafe extern "system" fn(*mut u8, f32, f32) =
-        core::mem::transmute(base + WRITE_LEFT_STICK as usize);
-    if host_pad_dropped() {
-        w(device, 0.0, 0.0);
-    } else {
-        w(device, x, y);
-    }
-}
-
-unsafe extern "system" fn write_right_stick(device: *mut u8, x: f32, y: f32) {
-    let base = BASE.load(Ordering::Relaxed);
-    let w: unsafe extern "system" fn(*mut u8, f32, f32) =
-        core::mem::transmute(base + WRITE_RIGHT_STICK as usize);
-    if host_pad_dropped() {
-        w(device, 0.0, 0.0);
-    } else {
-        w(device, x, y);
-    }
-}
-
 /// Actions in the game's table (ids index the counters).
 pub const ACTIONS: usize = 0x35a;
 pub const SLOTS: usize = 64;
@@ -529,7 +471,6 @@ fn status(r: Result<HookStatus, String>) -> Result<(), String> {
 pub struct Installed {
     pub rows: bool,
     pub digital: bool,
-    pub pad: bool,
     pub input: bool,
 }
 
@@ -584,34 +525,6 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
             replacement: digital_press as *const c_void,
         })
         .collect();
-    let mut pad_calls: Vec<CallSite> = BUTTON_CALLS
-        .iter()
-        .map(|&call_rva| CallSite {
-            call_rva,
-            original_rva: WRITE_BUTTON,
-            replacement: write_button as *const c_void,
-        })
-        .collect();
-    pad_calls.push(CallSite {
-        call_rva: LEFT_TRIGGER_CALL,
-        original_rva: WRITE_TRIGGER,
-        replacement: write_trigger as *const c_void,
-    });
-    pad_calls.push(CallSite {
-        call_rva: RIGHT_TRIGGER_CALL,
-        original_rva: WRITE_TRIGGER,
-        replacement: write_trigger as *const c_void,
-    });
-    pad_calls.push(CallSite {
-        call_rva: LEFT_STICK_CALL,
-        original_rva: WRITE_LEFT_STICK,
-        replacement: write_left_stick as *const c_void,
-    });
-    pad_calls.push(CallSite {
-        call_rva: RIGHT_STICK_CALL,
-        original_rva: WRITE_RIGHT_STICK,
-        replacement: write_right_stick as *const c_void,
-    });
     let input = [CallSite {
         call_rva: INPUT_UPDATE_CALL,
         original_rva: INPUT_UPDATE,
@@ -626,14 +539,6 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         match status(redirect_with_tail_jumps(base, size, &calls, &jumps)) {
             Ok(()) => done.digital = true,
             Err(e) => notes.push(format!("pressed-bit hooks: {e}")),
-        }
-        match status(redirect_with_tail_jumps(base, size, &pad_calls, &[])) {
-            Ok(()) => {
-                done.pad = true;
-                // Keyboard and mouse only: drop the host's stand-in pad input.
-                crate::native::set_drop_host_pad(true);
-            }
-            Err(e) => notes.push(format!("pad hooks (host stand-in drop): {e}")),
         }
         match status(redirect_with_tail_jumps(base, size, &input, &[])) {
             Ok(()) => done.input = true,

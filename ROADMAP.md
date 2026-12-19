@@ -17,8 +17,9 @@ push one at a time. Update this file when an item is done or changes.
 - [x] 3. **Port truekeys' input handling** — done for the core action
       pipeline: keyboard and mouse reading, sending the game's own control
       actions from `keybinds.json` (GPL-3.0, credit truekeys in `NOTICE`).
-      Camera, menus, map, weapon wheel and minigames stay in item
-      11; actions that need weapon equip are left out and listed in the log.
+      Camera, menus/native keys, map, weapon wheel and minigames stay in item
+      11; actions that need the native key path or weapon equip are left out
+      and listed in the log.
 - [x] 4. **Multiple keys per action** — done: an action holds several keys
       (`Attack = Left Click + R`). During capture, a new key is added and a
       key already on the action is removed; rows show `Key1 + Key2`.
@@ -49,8 +50,3 @@ push one at a time. Update this file when an item is done or changes.
       a comment) and reports it in the log; the game reads it on next start.
 - [ ] 13. **Packaging and install** — simple install notes/script and
       releases.
-- [ ] 14. **Interactions from native keys** — the keyboard device is attached
-      to the player's mapper, each action has its own key source list, the
-      host stand-in pad is dropped and the interaction actions are sent
-      through the game's input entry; the balcony door still does not open
-      with E and the prompt no longer shows. See `MEMORY.md`, native key path.

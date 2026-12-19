@@ -35,7 +35,7 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 | Path | Contents |
 | --- | --- |
 | `Cargo.toml` | Rust workspace (`crates/controls`, `crates/runtime`). |
-| `crates/runtime` | The DLL (`falsekeys.dll`, crate `falsekeys-runtime`). On load it starts a background thread, writes its log, reads/creates `keybinds.json`, serves the status bridge,   turns VODKA's keyboard mode off, finds the game image, hooks its action rows and input update to send game actions, attaches the game's keyboard device to the player's mapper with a key source list per action and drops VODKA's stand-in pad writes. |
+| `crates/runtime` | The DLL (`falsekeys.dll`, crate `falsekeys-runtime`). On load it starts a background thread, writes its log, reads/creates `keybinds.json`, serves the status bridge, turns VODKA's keyboard mode off, finds the game image and hooks its action rows and input update to send game actions. |
 | `crates/controls` | Platform-independent logic with unit tests: JSON reader/writer, `keybinds.json` settings, bridge payloads, action-to-game-action mapping, key name mapping, VODKA `bindings.ini` handling. |
 | `lua/falsekeys.luau` | The VISE Luau script: registers the `Keybinds` page in the Mods menu. Requires VISE's `ui_kit` library. |
 | `NOTICE`, `LICENSE` | GPL-3.0-only license and the truekeys/VISE credit notes. |
