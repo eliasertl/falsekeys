@@ -20,6 +20,7 @@ use falsekeys_controls::settings::Settings;
 use crate::game;
 use crate::hooks;
 use crate::log;
+use crate::native;
 use crate::win::{self, Hwnd};
 
 /// The game's keyboard table: two 256-byte buffers indexed by virtual-key
@@ -32,6 +33,18 @@ const KEY_DOWN: u8 = 0x80;
 /// How long one mouse-wheel notch holds its key, and the gap before the next.
 const WHEEL_MS: u64 = 120;
 const WHEEL_GAP_MS: u64 = 130;
+/// The interaction actions of the `interact` binding: their listeners (the
+/// interaction prompts and the door and pickup logic) run from the game's
+/// per-action input entry, not from the action value rows.
+const NATIVE_ACTION_NAMES: [&str; 7] = [
+    "CONTEXT",
+    "CONTEXT_Y",
+    "LOOT",
+    "TALK",
+    "INTERACT_LOCKON_Y",
+    "DYNAMIC_SCENARIO",
+    "PICKUP",
+];
 
 struct CompiledBinding {
     code: u16,
@@ -41,6 +54,16 @@ struct CompiledBinding {
 struct InputState {
     hashes: Vec<u32>,
     bindings: Vec<CompiledBinding>,
+    /// Game action id -> key code for the game's native key bindings.
+    native_want: BTreeMap<usize, u16>,
+    /// The distinct key codes in `native_want`.
+    native_codes: Vec<u16>,
+    /// Game action ids whose values go through the game's per-action input
+    /// entry while held (the actions whose listeners the game fires itself).
+    native_actions: Vec<usize>,
+    /// Native-action ids already logged as sent, or as not sent.
+    native_sent: BTreeSet<usize>,
+    native: native::Native,
     last: BTreeMap<usize, f32>,
     hist: BTreeMap<usize, Vec<(f32, u32)>>,
     wheel_queue: i32,
@@ -76,8 +99,9 @@ pub fn sync_settings(settings: &Settings) {
 
 fn recompile(state: &mut InputState, settings: &Settings) {
     let (compiled, notes) = compile_bindings(settings, &state.hashes);
+    let (want, codes, native_notes) = compile_native(settings, &state.hashes);
     let targets: usize = compiled.iter().map(|b| b.targets.len()).sum();
-    for note in notes {
+    for note in notes.into_iter().chain(native_notes) {
         log::line(&note);
     }
     log::line(&format!(
@@ -86,9 +110,71 @@ fn recompile(state: &mut InputState, settings: &Settings) {
         compiled.len(),
         targets
     ));
+    log::line(&format!(
+        "input: native keys for {} game action(s) ({} key code(s))",
+        want.len(),
+        codes.len()
+    ));
     state.bindings = compiled;
+    state.native_want = want;
+    state.native_codes = codes;
+    state.native_actions = NATIVE_ACTION_NAMES
+        .iter()
+        .filter_map(|n| resolve_name(&state.hashes, n))
+        .collect();
+    state.native_sent.clear();
     state.last.clear();
     state.hist.clear();
+}
+
+/// Compiles the native key bindings from the active profile: the first key of
+/// each action becomes the key in that action's game action source lists.
+/// Wheel notches cannot be a device key and stay on the action value path.
+fn compile_native(
+    settings: &Settings,
+    hashes: &[u32],
+) -> (BTreeMap<usize, u16>, Vec<u16>, Vec<String>) {
+    let mut want: BTreeMap<usize, u16> = BTreeMap::new();
+    let mut notes = Vec::new();
+    let Some(profile) = settings.profiles.get(&settings.active_profile) else {
+        return (want, Vec::new(), notes);
+    };
+    let mut skipped_dupes = 0usize;
+    for action in KEY_ACTIONS {
+        if action.id == falsekeys_controls::actions::OPEN_KEYBINDS_ID {
+            continue;
+        }
+        let Some(keys) = profile.get(action.id) else {
+            continue;
+        };
+        let Some(key_name) = keys.first() else {
+            continue;
+        };
+        let Some(code) = keymap::key_code(key_name).filter(|&c| c <= 0xFF) else {
+            continue;
+        };
+        for (name, _) in game_actions::targets(action.id, key_name) {
+            let Some(id) = resolve_name(hashes, name) else {
+                continue;
+            };
+            match want.get(&id) {
+                Some(&bound) if bound == code => {}
+                Some(_) => skipped_dupes += 1,
+                None => {
+                    want.insert(id, code);
+                }
+            }
+        }
+    }
+    if skipped_dupes > 0 {
+        notes.push(format!(
+            "native: {skipped_dupes} game action target(s) already bound to another key; kept the first"
+        ));
+    }
+    let mut codes: Vec<u16> = want.values().copied().collect();
+    codes.sort_unstable();
+    codes.dedup();
+    (want, codes, notes)
 }
 
 /// Tries to find the game image and install the hooks. Safe to call in a
@@ -131,9 +217,10 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, pad {}, input update {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
+        if installed.pad { "drop on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
     ));
     for note in notes {
@@ -150,6 +237,11 @@ fn start() -> Result<(), String> {
     let mut state = InputState {
         hashes,
         bindings: Vec::new(),
+        native_want: BTreeMap::new(),
+        native_codes: Vec::new(),
+        native_actions: Vec::new(),
+        native_sent: BTreeSet::new(),
+        native: native::Native::default(),
         last: BTreeMap::new(),
         hist: BTreeMap::new(),
         wheel_queue: 0,
@@ -373,6 +465,10 @@ fn tick() {
         state.wheel_queue -= state.wheel_queue.signum();
     }
 
+    // Native key path: attach the game's keyboard device and give each bound
+    // action its own key source list (retried every frame).
+    state.native.apply(base, &state.native_want.clone());
+
     let table = read_game_keyboard(base);
     let focused = focus.is_some();
     let mut values: BTreeMap<usize, f32> = BTreeMap::new();
@@ -383,6 +479,17 @@ fn tick() {
             }
         }
     }
+
+    // Held keys with a native binding go into the game's input queue on the
+    // keyboard device's id: the host's keyboard path fills the keyboard table,
+    // but the game's own keyboard device only sees events from the queue.
+    let virt: Vec<u16> = state
+        .native_codes
+        .iter()
+        .copied()
+        .filter(|&c| key_down(c, &table, focused, now, state.wheel_until))
+        .collect();
+    native::push_virtual(base, &mut state.native, virt);
 
     // Publish every action with a value now or last tick (so "just released"
     // reads right), with the history ring.
@@ -427,6 +534,28 @@ fn tick() {
             prev: state.last.get(&id).copied().unwrap_or(0.0),
             history: state.hist.get(&id).cloned().unwrap_or_default(),
         });
+    }
+    // Interaction actions: send the held value through the game's own
+    // per-action input entry so the game fires their listeners itself.
+    for d in &drive {
+        if d.cur == 0.0 || !state.native_actions.contains(&d.id) {
+            continue;
+        }
+        match unsafe { native::send_action(base, d.id, d.state, d.cur) } {
+            Ok(()) => {
+                if state.native_sent.insert(d.id) {
+                    log::line(&format!(
+                        "native: action id {:#x} sent through the game's input entry",
+                        d.id
+                    ));
+                }
+            }
+            Err(err) => {
+                if state.native_sent.insert(d.id | 0x4000_0000) {
+                    log::line(&format!("native: action id {:#x} not sent: {err}", d.id));
+                }
+            }
+        }
     }
     hooks::publish(&drive);
     state.last = next_last;

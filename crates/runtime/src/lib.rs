@@ -17,6 +17,7 @@ mod game;
 mod hooks;
 mod input;
 mod log;
+mod native;
 mod time;
 mod win;
 

@@ -313,7 +313,57 @@ tested piece of work.
 - Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
   falsekeys-runtime` 4 passed, release build OK.
 
+## Native key path (2026-12-19)
+
+- `crates/runtime/src/native.rs` (new, adapted from truekeys' KEYBIND block
+  and `hooks.rs`; GPL-3.0, credited in `NOTICE`): every frame it attaches the
+  game's keyboard device (`KEYBOARD_DEVICE 0x09AB1BC0`, id from `0x054579F0`)
+  to the player's mapper (`0x041C9310`) when the game has taken it off. For
+  each game action with a key in the active profile it keeps its own source
+  list `{u32 0, count, entries}` with one entry `{source=key VK, 0xF000,
+  original third}` per mapping and points the mapping's list (`mapping+0x10`)
+  at it; the original pointer is saved and restored when the key or action
+  goes. After any change it marks the routing dirty (`0x01BA5250`, mapper
+  `0x0AB77B90 + 0x2787`) and sets the listeners-stale byte (`0x0AB7B151`) for
+  up to 30 frames so the game files its input listeners again. The first key
+  of each action is used; wheel codes (>0xFF) are skipped; on duplicate game
+  targets the first falsekeys action in ACTIONS order wins.
+- `hooks.rs`: `PAD_ONE` (`0x0AB778D0`, the player's pad state) and the host
+  pad write hook: while native keys are active, writes VODKA's keyboard
+  stand-in pad makes to the pad are dropped, so the stand-in no longer feeds
+  Y/X (or anything else). `push_virtual`/`push_key` push extended keys and
+  mouse buttons (`0x041C94D0(mapper, {source<<8|1, flags 7 down / 11 up,
+  value 1/0})`).
+- `input.rs`: `compile_native` builds the key per game action from the active
+  profile; the tick sends the held value of the interaction actions (CONTEXT,
+  CONTEXT_Y, LOOT, TALK, INTERACT_LOCKON_Y, DYNAMIC_SCENARIO, PICKUP) through
+  the game's per-action input entry `0x041CBF80(packet, 1)`
+  (`native::send_action`, truekeys' NATIVE block) so the game fires their
+  listeners.
+- Game findings: VODKA (keyboard mode off) writes both keyboard state buffers
+  (`0x09AB17E8`, `+0x100`) on key-down, so the game's keyboard poll
+  (`0x05457890`) never sees key-down and the native key route does not reach
+  the control system; our pushed events and the input-entry sends do not make
+  the balcony door prompt (`CONTEXT`) fire. The prompt that showed `Y OPEN`
+  with the host pad is gone after the mapping lists were changed. Open: make
+  CONTEXT respond to E.
+- Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
+  falsekeys-runtime` 4 passed, release build OK; temp debug code removed.
+
 ## Test log
+
+### 2026-12-19: native key path
+
+- Installed the release DLL (pid 21944, world on the balcony). Log: `native:
+  372 action(s) bound to keys, 0 bound again; routing marked for rebuild`,
+  `input: native keys for 367 game action(s) (44 key code(s))`; `Y` held 0.35 s
+  does nothing (host pad dropped, screenshot `x.jpg` door closed).
+- `E` held 0.4 s: log `native: action id 0x96/0x219/0x257 sent through the
+  game's input entry`; the door stays closed (screenshot `x.jpg`), no prompt
+  on screen. Earlier this session the same door opened once with E, but not
+  again since; the prompt `Y OPEN` was visible only while the host pad fed Y.
+- Not verified: E opening the door, any other interaction (TALK, LOOT,
+  PICKUP), the effect of the listeners-stale byte.
 
 ### 2026-12-19: multiple keys per action
 
