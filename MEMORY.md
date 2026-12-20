@@ -871,7 +871,54 @@ tested piece of work.
   was reached in this run, so the minigame mouse path is built but not seen
   in game).
 
+## NPC reply prompts (Greet E / Taunt F) and keycap prompts (2026-12-20)
+
+- Keys: `crates/controls/src/actions.rs` default `greet` = E and
+  `interact_negative` = F. `crates/controls/src/game_actions.rs`: `interact`
+  (E) also targets `INTERACT_LOCKON_POS` and `INTERACT_POS`; `enter_vehicle`
+  (F) also targets `INTERACT_LOCKON_NEG` and `INTERACT_NEG`.
+- `crates/runtime/src/input.rs` `NATIVE_FOOT_KEYS`: the four reply actions are
+  native keys on key E (`0x45`) and F (`0x46`), so the game's own mapping holds
+  them and right click on a person shows Greet on E and Taunt on F.
+- Keycap prompts (`crates/runtime/src/glyphs.rs`, part of truekeys'
+  `glyphs.rs`): the game has no icon for an action bound to a keyboard key, so
+  falsekeys embeds truekeys' icon library
+  (`crates/runtime/assets/input_icons_truekeys.gfx`, built by truekeys'
+  `tools/build_icon_library.py` from CC0 Kenney "Input Prompts" pictures and
+  its keycap glyphs) and answers the UI's `input_icons.gfx` lookup with it
+  (memory: path). The token resolver (`0x145B6C900`, both calls), the icon
+  source vtable slot (`0x1462F3370`) and the hint update
+  (`0x140591980`) get the keycap for `INTERACT_LOCKON_POS` / `INTERACT_POS`
+  (keycap 1004, E) and `INTERACT_LOCKON_NEG` / `INTERACT_NEG` (keycap 1005,
+  F), by token name or hash. A hint with one of these tokens and no icons is
+  marked for rebuild (`0x14076C100`: 0x400, then 0x200) at most once a second.
+  Startup hooks line ends `keycap prompts on/OFF`; log lines
+  `keycaps: input_icons.gfx answered with the keycap library` and
+  `keycaps: hint ... has no icons; marked for rebuild`.
+- Fix (2026-12-20): E also triggered the middle finger while locked on. The
+  interact key carries `TALK` and `INTERACT_LOCKON_Y` on F22 and falsekeys
+  also held the raw pad-Y source (`PAD_Y_ACTIONS`). While aiming (right mouse
+  held: lock-on), those two actions are now not sent and the raw pad-Y source
+  is not held; doors (not aiming) still answer E through pad-Y.
+- Tests: `cargo test -p falsekeys-controls` 44 passed, `cargo test -p
+  falsekeys-runtime` 16 passed, release build OK; installed and started
+  (pid 38848 then new run): hooks line `... right stick on, keycap prompts on`,
+  log `keycaps: input_icons.gfx answered with the keycap library`.
+- Real game: the user tested the NPC interaction and saw Greet on E and Taunt
+  on F; the fix for the middle finger on E was built and installed after that
+  test and is not yet confirmed in the game.
+
 ## Test log
+
+### 2026-12-20: NPC replies and keycap prompts
+
+- Built, 44 controls + 16 runtime tests pass; installed DLL. Log: `hooks: ...
+  keycap prompts on`, `keycaps: input_icons.gfx answered with the keycap
+  library`. User tested right click at an NPC: Greet shows the E keycap and
+  Taunt the F keycap (user report). Then the middle finger that E also
+  triggered was fixed (aiming guard in `input.rs`) and the DLL was rebuilt,
+  installed and the game restarted (hooks on, gameplay reached, `.local/r1.jpg`).
+  The middle finger fix itself was not re-tested in game.
 
 ### 2026-12-20: weapon wheel and minigame mouse pointer
 

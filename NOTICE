@@ -37,6 +37,11 @@ gameplay cursor lock) is adapted from truekeys' crates/controls/src/camera.rs
 and crates/controls/src/confine.rs. crates/runtime/src/menu.rs (the menu item
 under the pointer gets the focus, click gating and the Settings arrows /
 sliders / scrollbar) is adapted from truekeys' crates/controls/src/menu.rs.
+crates/runtime/src/glyphs.rs (keycap prompts for the NPC reply actions) is
+adapted in part from truekeys' crates/runtime/src/glyphs.rs.
+crates/runtime/assets/input_icons_truekeys.gfx is the icon library built by
+truekeys' tools/build_icon_library.py from Kenney's CC0 "Input Prompts" set
+(www.kenney.nl) and truekeys' keycap glyphs.
 truekeys' picker / ATM / shop helpers, weapon equip, pressure meter and
 minigame handling are not ported yet.
 All adapted files keep a GPL-3.0 note that says they come from truekeys.

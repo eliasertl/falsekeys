@@ -373,6 +373,9 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("ENTER", 1.0),
             ("QUICK_SWAP_WEAPON", 1.0),
             ("PARACHUTE_DETACH", 1.0),
+            // the pad's X reply (taunt) while locked on to a person
+            ("INTERACT_LOCKON_NEG", 1.0),
+            ("INTERACT_NEG", 1.0),
         ],
         "interact" => &[
             ("CONTEXT", 1.0),
@@ -381,6 +384,9 @@ pub fn targets(action_id: &str, key_name: &str) -> &'static [Target] {
             ("TALK", 1.0),
             ("INTERACT_LOCKON_Y", 1.0),
             ("PICKUP", 1.0),
+            // the pad's A reply (greet) while locked on to a person
+            ("INTERACT_LOCKON_POS", 1.0),
+            ("INTERACT_POS", 1.0),
         ],
         "cover" => &[
             ("COVER", 1.0),

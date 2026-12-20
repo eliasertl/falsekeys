@@ -104,8 +104,8 @@ pub const ACTIONS: &[Action] = &[
     Action { id: "aim", label: "Aim", default_keys: &["Right Click"] },
     Action { id: "focus_mode", label: "Focus Mode", default_keys: &["Caps Lock", "F14"] },
     Action { id: "switch_shoulder", label: "Switch Shoulder (Aim)", default_keys: &["X"] },
-    Action { id: "greet", label: "Greet / Positive Reply", default_keys: &["G"] },
-    Action { id: "interact_negative", label: "Dress / Taunt", default_keys: &["H"] },
+    Action { id: "greet", label: "Greet / Positive Reply", default_keys: &["E"] },
+    Action { id: "interact_negative", label: "Dress / Taunt", default_keys: &["F"] },
     // On Foot: Weapons
     Action { id: "weapon_slot_1", label: "Unarmed", default_keys: &["1"] },
     Action { id: "weapon_slot_2", label: "Melee", default_keys: &["2"] },

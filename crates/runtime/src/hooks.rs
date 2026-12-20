@@ -616,6 +616,7 @@ pub struct Installed {
     pub look: bool,
     pub menu: bool,
     pub stick: bool,
+    pub glyphs: bool,
 }
 
 /// Installs the action-value, pressed-bit and input-update hooks. Each group
@@ -717,6 +718,25 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         original_rva: WRITE_RIGHT_STICK,
         replacement: write_right_stick as *const c_void,
     }];
+    let mut glyph_sites = vec![
+        CallSite {
+            call_rva: crate::glyphs::UI_FIND_CALL,
+            original_rva: crate::glyphs::UI_FIND,
+            replacement: crate::glyphs::ui_find as *const c_void,
+        },
+        CallSite {
+            call_rva: crate::glyphs::HINT_PRE_UPDATE_CALL,
+            original_rva: crate::glyphs::HINT_PRE_UPDATE,
+            replacement: crate::glyphs::hint_pre_update as *const c_void,
+        },
+    ];
+    for &call_rva in &crate::glyphs::ICON_RESOLVE_CALLS {
+        glyph_sites.push(CallSite {
+            call_rva,
+            original_rva: crate::glyphs::ICON_RESOLVE,
+            replacement: crate::glyphs::icon_resolve as *const c_void,
+        });
+    }
 
     unsafe {
         match status(redirect_with_tail_jumps(base, size, &row_sites, &[])) {
@@ -746,6 +766,13 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         match status(redirect_with_tail_jumps(base, size, &stick_sites, &[])) {
             Ok(()) => done.stick = true,
             Err(e) => notes.push(format!("right stick hook (weapon wheel pointer): {e}")),
+        }
+        match crate::glyphs::install(base, size) {
+            Ok(()) => match status(redirect_with_tail_jumps(base, size, &glyph_sites, &[])) {
+                Ok(()) => done.glyphs = true,
+                Err(e) => notes.push(format!("keycap prompt hooks (Greet E / Taunt F): {e}")),
+            },
+            Err(e) => notes.push(format!("keycap prompts (Greet E / Taunt F): {e}")),
         }
         if !menu_match {
             notes.push(String::from(

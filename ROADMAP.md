@@ -42,7 +42,9 @@ push one at a time. Update this file when an item is done or changes.
 - [ ] 9. **Per-tab colored keymap picture** — each tab shows a keyboard and
       mouse picture; every key used in the tab is colored by its action group.
 - [ ] 10. **Keycap prompts** — draw keyboard and mouse keycaps in the game's
-      own button prompts.
+      own button prompts. Part done: the icon library (`glyphs.rs`, embedded
+      truekeys library) and keycaps for the NPC replies (Greet E, Taunt F)
+      work; the other buttons, sticks and mouse keycaps are open.
 - [ ] 11. **Mouse camera, menus, map, weapon wheel and minigames** — mouse
       look, menu and map pointer control, weapon wheel and minigame input.
       World map controls are done (`map.rs`, ported from truekeys' worldmap.rs):

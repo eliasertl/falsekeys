@@ -82,10 +82,16 @@ const NATIVE_FOOT_KEYS: &[(&str, u16, u16)] = &[
     // Left Shift: sprint (and bicycle sprint)
     ("SPRINT", 0xA0, 0),
     ("VEH_PUSHBIKE_SPRINT_ALT", 0xA0, 0),
-    // F: enter vehicle, quick swap, parachute detach
+    // F: enter vehicle, quick swap, parachute detach, and the negative reply
+    // (taunt) while locked on to a person
     ("ENTER", 0x46, 0),
     ("QUICK_SWAP_WEAPON", 0x46, 0),
     ("PARACHUTE_DETACH", 0x46, 0),
+    ("INTERACT_LOCKON_NEG", 0x46, 0),
+    ("INTERACT_NEG", 0x46, 0),
+    // E: interact, and the positive reply (greet) while locked on to a person
+    ("INTERACT_LOCKON_POS", 0x45, 0),
+    ("INTERACT_POS", 0x45, 0),
     // Q: cover
     ("COVER", 0x51, 0),
     ("COVER_AIM", 0x51, 0),
@@ -478,6 +484,10 @@ struct InputState {
     /// prompts): while any of them is wanted, the pad's Y button is held in
     /// the input queue too.
     pad_y_actions: Vec<usize>,
+    /// The lock-on replies the interact key also carries on F22 (TALK,
+    /// INTERACT_LOCKON_Y): not sent while locking on (right mouse held), or
+    /// the game answers them too (the middle finger).
+    lockon_extra: Vec<usize>,
     native: native::Native,
     last: BTreeMap<usize, f32>,
     hist: BTreeMap<usize, Vec<(f32, u32)>>,
@@ -662,7 +672,7 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {}, menu hover {}, right stick {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {}, menu hover {}, right stick {}, keycap prompts {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
@@ -671,6 +681,7 @@ fn start() -> Result<(), String> {
         if installed.look { "on" } else { "OFF" },
         if installed.menu { "on" } else { "OFF" },
         if installed.stick { "on" } else { "OFF" },
+        if installed.glyphs { "on" } else { "OFF" },
     ));
     if !installed.stick {
         log::line("hooks: right stick hook failed; the weapon wheel pointer is off");
@@ -727,6 +738,10 @@ fn start() -> Result<(), String> {
         .iter()
         .filter_map(|name| resolve_name(&hashes, name))
         .collect();
+    let lockon_extra: Vec<usize> = ["TALK", "INTERACT_LOCKON_Y"]
+        .iter()
+        .filter_map(|name| resolve_name(&hashes, name))
+        .collect();
     let map_click_targets: Vec<usize> = {
         let mut ids: Vec<usize> = game_actions::targets("menu_accept", "Enter")
             .iter()
@@ -759,6 +774,7 @@ fn start() -> Result<(), String> {
         bindings: Vec::new(),
         native_want,
         pad_y_actions,
+        lockon_extra,
         native: native::Native::default(),
         last: BTreeMap::new(),
         hist: BTreeMap::new(),
@@ -1303,6 +1319,10 @@ fn tick() {
     let mut held_native: Vec<u16> = Vec::new();
     let mut pad_y = false;
     for (&id, &(key, second, ctx)) in &state.native_want {
+        if aiming && state.lockon_extra.contains(&id) {
+            values.remove(&id);
+            continue;
+        }
         if values.get(&id).copied().unwrap_or(0.0).abs() > 0.0
             && native_allowed(ctx, state.in_menu, state.phone_on, wheel_open, aiming)
         {
@@ -1311,7 +1331,7 @@ fn tick() {
                     held_native.push(k);
                 }
             }
-            if state.pad_y_actions.contains(&id) {
+            if state.pad_y_actions.contains(&id) && !aiming {
                 pad_y = true;
             }
         }

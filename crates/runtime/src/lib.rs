@@ -15,6 +15,7 @@ mod bridge;
 mod camera;
 mod data;
 mod game;
+mod glyphs;
 mod hooks;
 mod input;
 mod log;
