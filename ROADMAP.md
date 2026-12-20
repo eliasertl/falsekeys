@@ -53,8 +53,13 @@ push one at a time. Update this file when an item is done or changes.
       (`camera.rs`, ported from truekeys' camera.rs and confine.rs): raw mouse
       input feeds the camera's own look block, the cursor is hidden and pinned
       to the window centre in gameplay and free in menus and on the map.
-      Open: menu hover pointer, minigame input, mouse settings (sensitivity,
-      invert, vehicle / aim), vehicle camera auto-center, and the radar / phone
+      Mouse settings are done: `keybinds.json` `mouse` object, Settings tab
+      Mouse group (sensitivity, aim sensitivity, vertical sensitivity, invert
+      Y, menu hover), status `mouse` field and `camera::set_mouse`. Menu hover
+      is done (`menu.rs`, ported from truekeys' menu.rs): the item under the
+      pointer gets the focus, click gating, wheel lock and the in-game
+      Settings arrows / sliders / scrollbar. Open: minigame input, vehicle
+      sensitivity / camera auto-center, aim zoom scaling, and the radar / phone
       hold, focus combo, radio menu and keypad hidden mappings.
 - [x] 12. **VODKA keyboard/mouse mode conflict handling** — done: falsekeys
       switches VODKA's `bindings.ini` to `Enabled = 0` (with the old value in

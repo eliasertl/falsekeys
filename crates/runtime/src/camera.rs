@@ -30,6 +30,8 @@ use core::sync::atomic::{
 use std::sync::Mutex;
 use std::time::Instant;
 
+use falsekeys_controls::settings::MouseSettings;
+
 use crate::win::{self, Hwnd};
 
 /// The game function that fills a camera's look block, and its two call
@@ -40,10 +42,22 @@ pub const LOOK_PULL_CALLS: [u32; 2] = [0x0322_0CD3, 0x0420_A142];
 const ENGINE_TIME_MS: usize = 0x0ABB_EF40;
 /// Radians per mouse count at sensitivity 1 (truekeys stock value).
 const RADIANS_PER_COUNT: f32 = 0.0007;
-/// Aiming slows the look down (truekeys `[mouse] aim_sensitivity` default).
-const AIM_SENSITIVITY: f32 = 0.7;
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
+/// The mouse settings (`keybinds.json` `"mouse"`): scale at sensitivity 1, the
+/// aiming factor, the vertical factor and the Y invert.
+static LOOK_SCALE: AtomicU32 = AtomicU32::new(RADIANS_PER_COUNT.to_bits());
+static AIM_FACTOR: AtomicU32 = AtomicU32::new(0.7f32.to_bits());
+static VERTICAL_FACTOR: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static INVERT_Y: AtomicBool = AtomicBool::new(false);
+
+/// Applies the mouse settings from `keybinds.json`; the next frame uses them.
+pub fn set_mouse(mouse: &MouseSettings) {
+    LOOK_SCALE.store((RADIANS_PER_COUNT * mouse.sensitivity).to_bits(), Ordering::Relaxed);
+    AIM_FACTOR.store(mouse.aim_sensitivity.to_bits(), Ordering::Relaxed);
+    VERTICAL_FACTOR.store(mouse.vertical_sensitivity.to_bits(), Ordering::Relaxed);
+    INVERT_Y.store(mouse.invert_y, Ordering::Relaxed);
+}
 
 // --- Mouse counts --------------------------------------------------------------------------
 
@@ -290,9 +304,10 @@ pub fn set_base(base: usize) {
 /// Switches the native mouse look on or off; `aiming` scales the look down.
 pub fn set_native(active: bool, aiming: bool) {
     if active {
-        let mult = if aiming { AIM_SENSITIVITY } else { 1.0 };
-        NATIVE_SCALE.store((RADIANS_PER_COUNT * mult).to_bits(), Ordering::Relaxed);
-        NATIVE_INVERT.store(false, Ordering::Relaxed);
+        let base_scale = f32::from_bits(LOOK_SCALE.load(Ordering::Relaxed));
+        let mult = if aiming { f32::from_bits(AIM_FACTOR.load(Ordering::Relaxed)) } else { 1.0 };
+        NATIVE_SCALE.store((base_scale * mult).to_bits(), Ordering::Relaxed);
+        NATIVE_INVERT.store(INVERT_Y.load(Ordering::Relaxed), Ordering::Relaxed);
         NATIVE_ON.store(true, Ordering::Release);
     } else {
         NATIVE_ON.store(false, Ordering::Release);
@@ -344,8 +359,9 @@ pub unsafe extern "system" fn look_pull(block: usize, flag: usize) -> u64 {
         if z.is_finite() && (0.02..=2.0).contains(&z) { z } else { 1.0 }
     };
     let ydir = if NATIVE_INVERT.load(Ordering::Relaxed) { 1.0 } else { -1.0 };
+    let vertical = f32::from_bits(VERTICAL_FACTOR.load(Ordering::Relaxed));
     let dh = -(dx as f32) * scale * zoom(0x30);
-    let dp = ydir * dy as f32 * scale * zoom(0x34);
+    let dp = ydir * dy as f32 * scale * vertical * zoom(0x34);
     for (o, d) in [(0usize, dh), (4, dp)] {
         let p = b.add(o).cast::<f32>();
         let cur = p.read_unaligned();

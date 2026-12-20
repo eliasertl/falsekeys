@@ -355,10 +355,23 @@ local pending: { id: string, label: string, phase: string }? = nil
 local ACTION_TAB: { [string]: number } = {}
 local rebindSeq = 0
 
+-- Mouse settings from the status payload's `mouse` field:
+-- sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1
+local mouse: { [string]: string } = {
+    sensitivity = "1",
+    aimSensitivity = "0.7",
+    verticalSensitivity = "1",
+    invertY = "0",
+    menuHover = "1",
+}
+local MOUSE_SENSITIVITY_OPTIONS: { string } = { "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2", "3" }
+local MOUSE_AIM_OPTIONS: { string } = { "0.25", "0.5", "0.7", "1", "1.25", "1.5", "2" }
+local MOUSE_VERTICAL_OPTIONS: { string } = { "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2" }
+
 -- The last rebind or reset sequence number saved in VISE's storage.
 do
     if vise ~= nil and vise.storage ~= nil and vise.storage.get ~= nil then
-        for _, storageKey in { "rebind", "reset", "profile" } do
+        for _, storageKey in { "rebind", "reset", "profile", "mouse" } do
             local ok, saved = pcall(vise.storage.get, storageKey)
             if ok and type(saved) == "string" then
                 local sep = string.find(saved, "|", 1, true)
@@ -516,6 +529,26 @@ local function refresh_status()
                         bindingKeys = nextKeys
                         rowsDirty = true
                     end
+                    local mouseField = read_string_field(raw, "mouse")
+                    if mouseField ~= nil then
+                        local nextMouse: { [string]: string } = {
+                            sensitivity = "1",
+                            aimSensitivity = "0.7",
+                            verticalSensitivity = "1",
+                            invertY = "0",
+                            menuHover = "1",
+                        }
+                        for _, entry in split(mouseField, ";") do
+                            local eq = string.find(entry, "=", 1, true)
+                            if eq ~= nil then
+                                nextMouse[string.sub(entry, 1, eq - 1)] = string.sub(entry, eq + 1)
+                            end
+                        end
+                        if not same_bindings(nextMouse, mouse) then
+                            mouse = nextMouse
+                            rowsDirty = true
+                        end
+                    end
                 end
             end
         end
@@ -620,6 +653,23 @@ local function send_profile(kind: string, name: string): boolean
     return false
 end
 
+-- Saves `seq|field|value` in VISE's storage file, for the DLL to change a
+-- mouse setting.
+local function send_mouse(field: string, value: string): boolean
+    if vise == nil or vise.storage == nil or vise.storage.set == nil then
+        return false
+    end
+    rebindSeq += 1
+    local command = tostring(rebindSeq) .. "|" .. field .. "|" .. value
+    local ok, result = pcall(vise.storage.set, "mouse", command)
+    if ok and result ~= false then
+        vise.log("falsekeys: mouse " .. field .. " " .. value)
+        return true
+    end
+    vise.log("falsekeys: cannot save mouse command")
+    return false
+end
+
 -- The next free "Profile N" name.
 local function next_profile_name(): string
     local n = 1
@@ -677,6 +727,25 @@ local function poll_capture()
     end
 end
 
+-- Adds a choice row for one mouse sensitivity value from a preset list.
+local function add_mouse_choice(rows: { any }, label: string, field: string, presets: { string })
+    local current = mouse[field] or ""
+    local options: { string } = {}
+    for _, value in presets do
+        table.insert(options, value)
+    end
+    local index = table.find(options, current)
+    if index == nil then
+        table.insert(options, 1, current)
+        index = 1
+    end
+    table.insert(rows, UI.choice(label, options, index, function(choice: string, _index: number)
+        if choice ~= current then
+            send_mouse(field, choice)
+        end
+    end))
+end
+
 -- Rows of one tab: group headings and one row per action, or the settings.
 local function build_rows(tabIndex: number): { any }
     local rows: { any } = {}
@@ -702,6 +771,18 @@ local function build_rows(tabIndex: number): { any }
         end
     end
     if tabIndex == #TABS then
+        table.insert(rows, UI.header("Mouse"))
+        add_mouse_choice(rows, "Sensitivity", "sensitivity", MOUSE_SENSITIVITY_OPTIONS)
+        add_mouse_choice(rows, "Aim Sensitivity", "aimSensitivity", MOUSE_AIM_OPTIONS)
+        add_mouse_choice(rows, "Vertical Sensitivity", "verticalSensitivity", MOUSE_VERTICAL_OPTIONS)
+        local invertOn = mouse["invertY"] == "1"
+        table.insert(rows, UI.action("Invert Y", function()
+            send_mouse("invertY", if invertOn then "0" else "1")
+        end, { badge = if invertOn then "On" else "Off" }))
+        local hoverOn = mouse["menuHover"] ~= "0"
+        table.insert(rows, UI.action("Menu Hover", function()
+            send_mouse("menuHover", if hoverOn then "0" else "1")
+        end, { badge = if hoverOn then "On" else "Off" }))
         table.insert(rows, UI.header("Profiles"))
         if connected and #profileNames > 0 then
             local activeIndex = table.find(profileNames, profileName) or 1

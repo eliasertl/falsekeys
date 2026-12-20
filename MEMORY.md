@@ -43,6 +43,13 @@ tested piece of work.
 {
   "version": 1,
   "activeProfile": "Profile 1",
+  "mouse": {
+    "sensitivity": 1,
+    "aimSensitivity": 0.7,
+    "verticalSensitivity": 1,
+    "invertY": false,
+    "menuHover": true
+  },
   "profiles": {
     "Profile 1": {
       "move_left": ["A"]
@@ -53,6 +60,8 @@ tested piece of work.
 
 - `version` must be `1`.
 - `activeProfile` must be a non-empty string and must exist in `profiles`.
+- `mouse` (optional) holds the mouse look and menu hover settings; see
+  "Mouse settings and menu hover" below.
 - `profiles` maps a profile name to an object that maps an action id to an
   array of key names (strings).
 - The DLL creates the file with the defaults above when it is missing. When
@@ -718,7 +727,95 @@ tested piece of work.
   with the right button, vehicles, the weapon wheel and a settings UI for
   sensitivity.
 
+## Mouse settings and menu hover (2026-12-20)
+
+- `keybinds.json` has an optional `mouse` object (schema stays version 1;
+  old files get the defaults): `sensitivity` 1.0, `aimSensitivity` 0.7,
+  `verticalSensitivity` 1.0, `invertY` false, `menuHover` true; the three
+  numbers must be 0.05 to 10. `MouseSettings` in
+  `crates/controls/src/settings.rs` parses/writes it, makes the flat status
+  field `sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1`
+  and applies `seq|field|value` commands. `rebind.rs` has `parse_mouse_storage`
+  / `parse_mouse_command` / `apply_mouse_command` (storage key `mouse`);
+  `bridge.rs` applies it once per new `seq`, writes and reloads
+  `keybinds.json`, logs `settings: mouse <field> = <value>`; `status.rs`
+  carries `mouse` in `status.json` and the VISE mailbox.
+- `lua/falsekeys.luau`: Settings tab has a `Mouse` group: `Sensitivity`,
+  `Aim Sensitivity` and `Vertical Sensitivity` choice rows (presets, with the
+  current file value inserted first when it is not a preset) and `Invert Y` /
+  `Menu Hover` toggle rows with `On` / `Off` badges. They write
+  `vise.storage.set("mouse", "seq|field|value")`.
+- `camera.rs` takes the settings through `camera::set_mouse`: look scale
+  `0.0007 * sensitivity`, aiming multiplies by `aim_sensitivity`, pitch
+  multiplies by `vertical_sensitivity`, `invert_y` flips the pitch sign.
+  `input.rs` calls it from `recompile`.
+- `crates/runtime/src/menu.rs` is the menu hover from truekeys' `menu.rs`
+  (GPL-3.0, credited in NOTICE; focus dumps and the picker / ATM / shop
+  helpers are left out). `hooks.rs` redirects the two UI frame call sites
+  (`0x00CA_B155`, `0x022B_32D9` -> `0x00CA_B350`) through `ui_frame` and
+  points the UI message vtable slot `0x0619_E1A0` (stock handler
+  `0x0583_F9B0`) at `ui_message`; the prologues and the stock slot value are
+  checked first. Reads go through `ReadProcessMemory` (`win.rs`), so bad
+  pointers cannot fault. The startup line now ends `menu hover on/OFF`.
+- `input.rs`: `menu_here = menuHover && menu && !on_map && focused &&
+  menu::installed()`. While a menu is up the Windows cursor in the client
+  area is given to `menu::set_pointer`; a left click over a focusable item
+  pushes the native accept key (Space, like truekeys' `Mouse1 = key:Space`
+  in menus) and is blocked over empty space. On the in-game Settings screen
+  the arrows / sliders / scrollbar take the button (`on_control`) and each
+  step becomes the menu's native right / left key press: D / A (0x44 / 0x41),
+  because the Settings rows change with the stick-right / stick-left actions
+  and not with the Right / Left arrow key actions (0x27 / 0x25); `take_lr`,
+  90 ms hold / 55 ms gap. A wheel notch calls `menu::wheel_moved()` so the
+  hover leaves the selection alone until the pointer moves.
+- Tests: `cargo test -p falsekeys-controls` 44 passed, `cargo test -p
+  falsekeys-runtime` 16 passed, release build OK.
+- Tested in the real game (pid 30872, then pid 7200/after restart,
+  `hooks: ... menu hover on`, no error lines): Keybinds Settings tab showed
+  the Mouse group (`.local/r2.jpg`); Sensitivity `1.25` (`settings: mouse
+  sensitivity = 1.25`, `.local/v5.jpg`), Invert Y `On` (`mouse invertY = 1`,
+  `.local/v6.jpg`), Menu Hover Off then On (`menuHover = 0` then `1`), then
+  Sensitivity back to `1` and Invert Y Off; `keybinds.json` and `status.json`
+  matched each step. Pause menu: the highlight followed the pointer from Map
+  to Settings (`.local/m2.jpg`), a click opened Settings (`.local/m3.jpg`),
+  hover moved the highlight to Game (`.local/m8.jpg`) and a click opened the
+  Game menu (`.local/m9.jpg`). With `menuHover = false`, opening the pause
+  menu and moving the pointer from Map to Game left the highlight on Map
+  (`.local/w3.jpg`, log had `input: state menu` without `menu: hover on`);
+  hover was switched back on afterwards. In-game Settings: clicking the `>`
+  arrow on the Control Scheme row changed Classic 2 / 3 to Left-Handed 3 / 3
+  (`.local/u4.jpg`) and clicking `<` changed it back to Classic 2 / 3
+  (`.local/u5.jpg`). Relative mouse moves with sensitivity 1.25 and Invert Y
+  on still turned the camera (`.local/c1.jpg`, `.local/c2.jpg`); settings
+  were restored to defaults afterwards (`.local/final2.jpg`). Not verified:
+  aim sensitivity while aiming and a slider drag in the in-game Settings
+  (the bare slider bar of the Controller tab was not hit by the click test);
+  physical Backspace / Left Ctrl did not leave the pause root or the Game
+  submenu (Right Click did, `.local/g5.jpg`; Backspace did leave the Settings
+  sub-screen, `.local/t4.jpg`), and it was not determined whether that is
+  existing key-path behaviour or new.
+
 ## Test log
+
+### 2026-12-20: mouse settings and menu hover
+
+- Built release, 44 controls + 15 runtime tests pass; installed DLL and Lua;
+  started VODKA 0.8.1 launcher, game pid 30872. Log: `hooks: action values on,
+  pressed bit on, input update on, hidden mapping walk on, map camera on,
+  mouse look on, menu hover on`, `menu: hover on/off`, `settings: mouse ...`.
+- Screenshots: `.local/r2.jpg` (Mouse group in the Keybinds Settings tab),
+  `.local/v5.jpg` (Sensitivity 1.25), `.local/v6.jpg` (Invert Y focused),
+  `.local/v8.jpg` (after Menu Hover off), `.local/m2.jpg` (Settings hovered),
+  `.local/m3.jpg` (Settings opened by click), `.local/m8.jpg` (Game hovered),
+  `.local/m9.jpg` (Game menu opened by click), `.local/c1.jpg` /
+  `.local/c2.jpg` (camera after vertical moves with sensitivity 1.25 / invert
+  on), `.local/final.jpg` (back in gameplay with default mouse settings).
+- Second run after the audit fixes (game pid 7200): Settings arrow click test
+  `.local/u3.jpg` (Classic 2 / 3 before), `.local/u4.jpg` (Left-Handed 3 / 3
+  after the `>` click), `.local/u5.jpg` (Classic 2 / 3 after the `<` click);
+  Menu Hover off test `.local/w1.jpg` (Keybinds page), `.local/w3.jpg` (pause
+  menu with Map still highlighted after moving the pointer to Game); then
+  Menu Hover back on and `.local/final2.jpg` (gameplay, defaults restored).
 
 ### 2026-12-20: mouse look and cursor lock
 

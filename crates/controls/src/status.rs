@@ -24,6 +24,9 @@ pub struct Status {
     /// Active profile bindings: `action_id=Key1|Key2;...` (see
     /// [`crate::settings::Settings::bindings_field`]).
     pub bindings: String,
+    /// Mouse settings: `sensitivity=1;aimSensitivity=0.7;...` (see
+    /// [`crate::settings::MouseSettings::field`]).
+    pub mouse: String,
     pub pid: u32,
     pub updated_unix: u64,
     pub seq: u64,
@@ -33,11 +36,12 @@ impl Status {
     /// The human-readable status file (`%LOCALAPPDATA%\falsekeys\status.json`).
     pub fn status_json(&self) -> String {
         format!(
-            "{{\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"profiles\":\"{}\",\"bindings\":\"{}\",\"pid\":{},\"updated\":{},\"seq\":{}}}",
+            "{{\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"profiles\":\"{}\",\"bindings\":\"{}\",\"mouse\":\"{}\",\"pid\":{},\"updated\":{},\"seq\":{}}}",
             escape_string(&self.version),
             escape_string(&self.profile),
             escape_string(&self.profiles),
             escape_string(&self.bindings),
+            escape_string(&self.mouse),
             self.pid,
             self.updated_unix,
             self.seq
@@ -50,7 +54,7 @@ impl Status {
     pub fn mailbox_json(&self) -> String {
         let profile = escape_string(&self.profile);
         format!(
-            "{{\"owner\":\"{}\",\"session\":\"{}\",\"seq\":{},\"menu_id\":\"{}\",\"item_id\":\"status\",\"type\":\"action\",\"value\":\"{}\",\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"profiles\":\"{}\",\"bindings\":\"{}\",\"pid\":{},\"updated\":{}}}",
+            "{{\"owner\":\"{}\",\"session\":\"{}\",\"seq\":{},\"menu_id\":\"{}\",\"item_id\":\"status\",\"type\":\"action\",\"value\":\"{}\",\"running\":true,\"version\":\"{}\",\"profile\":\"{}\",\"profiles\":\"{}\",\"bindings\":\"{}\",\"mouse\":\"{}\",\"pid\":{},\"updated\":{}}}",
             OWNER,
             OWNER,
             self.seq,
@@ -60,6 +64,7 @@ impl Status {
             escape_string(&self.profile),
             escape_string(&self.profiles),
             escape_string(&self.bindings),
+            escape_string(&self.mouse),
             self.pid,
             self.updated_unix
         )
@@ -77,6 +82,7 @@ mod tests {
             profile: "Profile 1".to_string(),
             profiles: "Profile 1|Profile 2".to_string(),
             bindings: "move_left=A;bike_lean=Num 8|Num 5".to_string(),
+            mouse: "sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1".to_string(),
             pid: 4321,
             updated_unix: 1_800_000_000,
             seq: 7,
@@ -91,6 +97,10 @@ mod tests {
         assert_eq!(obj.get("version").unwrap().as_str(), Some("0.1.0"));
         assert_eq!(obj.get("profile").unwrap().as_str(), Some("Profile 1"));
         assert_eq!(obj.get("profiles").unwrap().as_str(), Some("Profile 1|Profile 2"));
+        assert_eq!(
+            obj.get("mouse").unwrap().as_str(),
+            Some("sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1")
+        );
         assert_eq!(obj.get("pid").unwrap().as_f64(), Some(4321.0));
         assert_eq!(obj.get("seq").unwrap().as_f64(), Some(7.0));
     }
@@ -105,6 +115,7 @@ mod tests {
         assert_eq!(obj.get("profiles").unwrap().as_str(), Some("Profile 1|Profile 2"));
         assert_eq!(obj.get("version").unwrap().as_str(), Some("0.1.0"));
         assert_eq!(obj.get("bindings").unwrap().as_str(), Some("move_left=A;bike_lean=Num 8|Num 5"));
+        assert!(obj.get("mouse").unwrap().as_str().is_some_and(|m| m.contains("menuHover=1")));
         assert_eq!(obj.get("type").unwrap().as_str(), Some("action"));
         assert_eq!(obj.get("seq").unwrap().as_f64(), Some(7.0));
         assert!(text.contains("\"owner\":\"falsekeys\""));

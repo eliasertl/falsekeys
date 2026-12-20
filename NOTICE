@@ -34,8 +34,11 @@ and crates/runtime/src/map.rs (world map cursor, pan, drag and wheel zoom) is
 adapted from truekeys' crates/controls/src/worldmap.rs. crates/runtime/src/camera.rs
 (mouse look through the camera's look input, raw mouse input and the
 gameplay cursor lock) is adapted from truekeys' crates/controls/src/camera.rs
-and crates/controls/src/confine.rs. truekeys' menus, weapon equip, pressure
-meter and minigame handling are not ported yet.
+and crates/controls/src/confine.rs. crates/runtime/src/menu.rs (the menu item
+under the pointer gets the focus, click gating and the Settings arrows /
+sliders / scrollbar) is adapted from truekeys' crates/controls/src/menu.rs.
+truekeys' picker / ATM / shop helpers, weapon equip, pressure meter and
+minigame handling are not ported yet.
 All adapted files keep a GPL-3.0 note that says they come from truekeys.
 
 VISE

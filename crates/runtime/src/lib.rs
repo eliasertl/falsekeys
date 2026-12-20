@@ -19,6 +19,7 @@ mod hooks;
 mod input;
 mod log;
 mod map;
+mod menu;
 mod native;
 mod time;
 mod win;

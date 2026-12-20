@@ -17,6 +17,56 @@ pub const STORAGE_KEY: &str = "rebind";
 pub const RESET_KEY: &str = "reset";
 /// The key in the VISE storage file that holds a profile command.
 pub const PROFILE_KEY: &str = "profile";
+/// The key in the VISE storage file that holds a mouse setting command.
+pub const MOUSE_KEY: &str = "mouse";
+
+/// A mouse setting request from the Settings tab: `seq|field|value`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MouseCommand {
+    pub seq: u64,
+    pub field: String,
+    pub value: String,
+}
+
+/// Parses the VISE storage file and returns its mouse setting command, if any.
+pub fn parse_mouse_storage(text: &str) -> Result<Option<MouseCommand>, String> {
+    let root = Json::parse(text)?;
+    let object = root.as_object().ok_or("storage root must be an object")?;
+    let Some(value) = object.get(MOUSE_KEY) else {
+        return Ok(None);
+    };
+    let command = value
+        .as_str()
+        .ok_or_else(|| format!("'{MOUSE_KEY}' must be a string"))?;
+    if command.trim().is_empty() {
+        return Ok(None);
+    }
+    parse_mouse_command(command).map(Some)
+}
+
+/// Parses one `seq|field|value` mouse setting command string.
+pub fn parse_mouse_command(text: &str) -> Result<MouseCommand, String> {
+    let mut parts = text.splitn(3, '|');
+    let seq_text = parts.next().unwrap_or("").trim();
+    let field = parts.next().unwrap_or("").trim();
+    let value = parts.next().unwrap_or("").trim();
+    if seq_text.is_empty() || field.is_empty() || value.is_empty() {
+        return Err(format!("mouse command must be 'seq|field|value', got '{text}'"));
+    }
+    let seq: u64 = seq_text
+        .parse()
+        .map_err(|_| format!("bad mouse sequence number '{seq_text}'"))?;
+    Ok(MouseCommand {
+        seq,
+        field: field.to_string(),
+        value: value.to_string(),
+    })
+}
+
+/// Applies a mouse setting command to the settings.
+pub fn apply_mouse_command(settings: &mut Settings, command: &MouseCommand) -> Result<(), String> {
+    settings.mouse.set(&command.field, &command.value)
+}
 
 /// Adds a key to an action, or removes one key from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,6 +475,37 @@ mod tests {
         assert_eq!(count, crate::actions::ACTIONS.len());
         assert_eq!(settings.profiles["Profile 1"]["jump"], vec!["Space".to_string()]);
         assert!(apply_reset(&mut settings, &["no_such_action".to_string()]).is_err());
+    }
+
+    #[test]
+    fn parses_mouse_storage_and_commands() {
+        let text = r#"{"mouse":"5|sensitivity|1.5"}"#;
+        let command = parse_mouse_storage(text).expect("must parse").expect("has command");
+        assert_eq!(
+            command,
+            MouseCommand {
+                seq: 5,
+                field: "sensitivity".to_string(),
+                value: "1.5".to_string(),
+            }
+        );
+        assert_eq!(parse_mouse_storage("{}").expect("empty object"), None);
+        assert_eq!(parse_mouse_storage(r#"{"mouse":""}"#).expect("empty string"), None);
+        assert!(parse_mouse_storage(r#"{"mouse":5}"#).is_err());
+        assert!(parse_mouse_command("").is_err());
+        assert!(parse_mouse_command("x|invertY|1").is_err());
+        assert!(parse_mouse_command("6|invertY").is_err());
+        assert!(parse_mouse_command("6||1").is_err());
+        let mut settings = Settings::default();
+        apply_mouse_command(&mut settings, &command).expect("must apply");
+        assert_eq!(settings.mouse.sensitivity, 1.5);
+        let bad = MouseCommand {
+            seq: 6,
+            field: "sensitivity".to_string(),
+            value: "99".to_string(),
+        };
+        assert!(apply_mouse_command(&mut settings, &bad).is_err());
+        assert_eq!(settings.mouse.sensitivity, 1.5);
     }
 
     #[test]

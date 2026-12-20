@@ -41,6 +41,10 @@ const WHEEL_GAP_MS: u64 = 130;
 const MAP_PAN_SPEED: f32 = 300.0;
 const MAP_CLICK_SLOP: i32 = 30;
 const MAP_CLICK_MS: u64 = 120;
+/// A Settings arrow or slider step holds its native Left / Right key this
+/// long, then waits this gap before the next step (truekeys values).
+const LR_HOLD_MS: u64 = 90;
+const LR_GAP_MS: u64 = 55;
 /// The game actions truekeys binds as native keys on foot (its `[native]`
 /// section: the on-foot keys, the F16 to F23 keys and the extra actions of
 /// each on-foot pad button), with the key code each native mapping list holds
@@ -504,6 +508,17 @@ struct InputState {
     map_click_until: u64,
     /// The game action ids a map click taps (the menu accept targets).
     map_click_targets: Vec<usize>,
+    /// The mouse settings' menu hover switch.
+    menu_hover: bool,
+    /// Whether the menu hover was working on the last frame.
+    menu_hover_on: bool,
+    /// Left / right steps for the Settings controls, and the next step time.
+    lr_queue: i32,
+    lr_next: u64,
+    /// The native Left / Right key being held for a Settings step (code, until ms).
+    lr_tap: Option<(u16, u64)>,
+    /// The last pointer position inside the game window (share of the client area).
+    menu_pointer: (f32, f32),
 }
 
 static STATE: Mutex<Option<InputState>> = Mutex::new(None);
@@ -546,8 +561,10 @@ fn recompile(state: &mut InputState, settings: &Settings) {
     ));
     state.bindings = compiled;
     state.map_pan_keys = map_pan_keys(settings);
+    state.menu_hover = settings.mouse.menu_hover;
     state.last.clear();
     state.hist.clear();
+    camera::set_mouse(&settings.mouse);
 }
 
 /// The keys of the active profile's movement actions (move forward, backward,
@@ -631,13 +648,14 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {}, menu hover {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
         if installed.lookup { "on" } else { "OFF" },
         if installed.map { "on" } else { "OFF" },
         if installed.look { "on" } else { "OFF" },
+        if installed.menu { "on" } else { "OFF" },
     ));
     for note in notes {
         log::line(&format!("hooks: {note}"));
@@ -722,6 +740,12 @@ fn start() -> Result<(), String> {
         map_cursor_last: None,
         map_click_until: 0,
         map_click_targets,
+        menu_hover: settings.mouse.menu_hover,
+        menu_hover_on: false,
+        lr_queue: 0,
+        lr_next: 0,
+        lr_tap: None,
+        menu_pointer: (0.5, 0.5),
     };
     recompile(&mut state, &settings);
     if let Ok(mut guard) = STATE.lock() {
@@ -974,6 +998,51 @@ fn tick() {
         log::line(if on_map { "input: map open" } else { "input: map closed" });
     }
 
+    // Menu hover (truekeys menu.rs): while a menu (not the map) is up and the
+    // option is on, the Windows pointer picks the focused item. A left click
+    // over an item becomes the menu's native accept key; on the Settings
+    // screen the `<` / `>` arrows and slider bars become Left / Right presses.
+    let left_down = focused && win::async_key_down(0x01);
+    let menu_here = state.menu_hover && menu && !on_map && focused && crate::menu::installed();
+    if menu_here {
+        // Keep the last pointer when the cursor cannot be read this frame.
+        if let Some((nx, ny, _, _)) = focus.and_then(cursor_in_client) {
+            state.menu_pointer = (nx, ny);
+        }
+        let (nx, ny) = state.menu_pointer;
+        crate::menu::set_pointer(true, nx, ny);
+        if !state.menu_hover_on {
+            state.menu_hover_on = true;
+            log::line("menu: hover on (the item under the pointer gets the focus)");
+        }
+    } else if state.menu_hover_on {
+        state.menu_hover_on = false;
+        state.menu_pointer = (0.5, 0.5);
+        crate::menu::set_pointer(false, 0.5, 0.5);
+        log::line("menu: hover off");
+    }
+    let menu_active = menu_here && state.menu_hover_on;
+    crate::menu::set_button(menu_active && left_down);
+    let on_control = menu_active && crate::menu::on_control();
+    let click_blocked = menu_active && !crate::menu::click_allowed();
+    if menu_active {
+        state.lr_queue = (state.lr_queue + crate::menu::take_lr()).clamp(-10, 10);
+    } else {
+        state.lr_queue = 0;
+    }
+    if state.lr_queue != 0 && now >= state.lr_next {
+        // The game's Settings rows change with the menu's stick right / left
+        // actions (D / A), not with the Right / Left arrow key actions.
+        let code = if state.lr_queue > 0 { 0x44 } else { 0x41 };
+        state.lr_tap = Some((code, now + LR_HOLD_MS));
+        state.lr_next = now + LR_HOLD_MS + LR_GAP_MS;
+        state.lr_queue -= state.lr_queue.signum();
+    }
+    if state.lr_tap.is_some_and(|(_, until)| now >= until) {
+        state.lr_tap = None;
+    }
+    let menu_click = menu_active && left_down && !on_control && !click_blocked;
+
     // Scroll notches become key presses one at a time: each press lasts
     // WHEEL_MS, then the key is up for a gap before the next; at most two
     // notches wait. On the map they go to the map zoom instead.
@@ -994,6 +1063,10 @@ fn tick() {
             state.wheel_until[i] = now + WHEEL_MS;
             state.wheel_next = now + WHEEL_MS + WHEEL_GAP_MS;
             state.wheel_queue -= state.wheel_queue.signum();
+            // In a menu the notch moves the selection: the hover leaves it there until the mouse moves.
+            if state.menu_hover_on {
+                crate::menu::wheel_moved();
+            }
         }
     }
 
@@ -1063,9 +1136,13 @@ fn tick() {
     let mut wheel_open = false;
     let mut aiming = false;
     for binding in &state.bindings {
-        if on_map
-            && (binding.code == 0x01
-                || state
+        // The left button belongs to the map, to a Settings control, or to an
+        // item under the pointer; it must not leak into gameplay actions then.
+        let mouse_off = (on_map || (menu_active && (on_control || click_blocked)))
+            && binding.code == 0x01;
+        if mouse_off
+            || (on_map
+                && state
                     .map_pan_keys
                     .iter()
                     .flatten()
@@ -1115,6 +1192,17 @@ fn tick() {
             }
         }
         values.remove(&id);
+    }
+    // A click over a menu item presses the native accept key (Space, as
+    // truekeys' `Mouse1 = key:Space` in menus); a Settings step presses the
+    // menu's native right / left key (D / A).
+    if menu_click && !held_native.contains(&0x20) {
+        held_native.push(0x20);
+    }
+    if let Some((code, _)) = state.lr_tap {
+        if !held_native.contains(&code) {
+            held_native.push(code);
+        }
     }
     state.native.catch_hidden(base);
     state.native.apply(base, &state.native_want);

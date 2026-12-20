@@ -64,6 +64,13 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 {
   "version": 1,
   "activeProfile": "Profile 1",
+  "mouse": {
+    "sensitivity": 1,
+    "aimSensitivity": 0.7,
+    "verticalSensitivity": 1,
+    "invertY": false,
+    "menuHover": true
+  },
   "profiles": {
     "Profile 1": {
       "move_left": ["A"]
@@ -74,6 +81,11 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
 
 - `version`: must be `1`.
 - `activeProfile`: profile name; must exist in `profiles`.
+- `mouse` (optional): mouse look and menu hover settings. `sensitivity`,
+  `aimSensitivity` and `verticalSensitivity` are numbers from 0.05 to 10
+  (defaults 1, 0.7, 1); `invertY` and `menuHover` are true/false (defaults
+  false, true). Missing fields keep their defaults, so files without `mouse`
+  still work.
 - `profiles`: profile name -> (action id -> array of key names).
 - If the file is missing, the DLL creates it with defaults from the action
   table (`crates/controls/src/actions.rs`). If it is invalid, the DLL logs the
@@ -83,7 +95,24 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
   and groups; keep the two in step.
 - The bridge payload also carries `bindings`, a flat string of the active
   profile: `action_id=Key1|Key2;...` (`Settings::bindings_field`). The page
-  parses this to show the keys of each row.
+  parses this to show the keys of each row. It also carries `mouse`:
+  `sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1`
+  (`MouseSettings::field`).
+- Mouse settings flow (page -> DLL): the Settings tab has a `Mouse` group
+  with choice rows `Sensitivity`, `Aim Sensitivity` and `Vertical Sensitivity`
+  and toggle rows `Invert Y` and `Menu Hover`. A change writes
+  `vise.storage.set("mouse", "seq|field|value")` under the storage key
+  `mouse`. The DLL polls the same file, applies a new command once, writes
+  `keybinds.json`, reads it back, logs `settings: mouse <field> = <value>` and
+  publishes the status at once. The camera (`camera::set_mouse`) and the menu
+  hover use the new values on the next frame.
+- Menu hover (`crates/runtime/src/menu.rs`, ported from truekeys): the UI
+  system's message handler slot and the two UI frame call sites are hooked.
+  While a menu (not the map) is up and `menuHover` is on, the menu item under
+  the Windows pointer gets the focus; a left click over an item presses the
+  native accept key, and on the game's Settings screen the `<` / `>` arrows,
+  slider bars and scrollbar become native right / left presses (D / A keys).
+  A wheel notch leaves the selection where it is until the pointer moves.
 - Rebind flow (page -> DLL): pick a row, press a key. An action can hold
   several keys (`Attack = Left Click + R`). A key that is not on the action
   yet is added; a key that is already on the action is removed. The page

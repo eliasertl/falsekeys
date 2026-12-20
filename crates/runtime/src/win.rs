@@ -100,6 +100,13 @@ extern "system" {
     pub fn GetCurrentProcessId() -> u32;
     pub fn VirtualProtect(address: *mut c_void, size: usize, new_protect: u32, old_protect: *mut u32) -> i32;
     pub fn VirtualQuery(address: *const c_void, info: *mut MemoryBasicInformation, length: usize) -> usize;
+    pub fn ReadProcessMemory(
+        process: *mut c_void,
+        base: *const c_void,
+        buffer: *mut c_void,
+        size: usize,
+        read: *mut usize,
+    ) -> i32;
     pub fn FlushInstructionCache(process: *mut c_void, base: *const c_void, size: usize) -> i32;
     pub fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     pub fn GetTickCount64() -> u64;

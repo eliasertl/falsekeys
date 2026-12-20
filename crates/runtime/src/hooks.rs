@@ -550,6 +550,7 @@ pub struct Installed {
     pub lookup: bool,
     pub map: bool,
     pub look: bool,
+    pub menu: bool,
 }
 
 /// Installs the action-value, pressed-bit and input-update hooks. Each group
@@ -639,6 +640,13 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         original_rva: crate::camera::LOOK_PULL,
         replacement: crate::camera::look_pull as *const c_void,
     });
+    crate::menu::set_base(base);
+    let menu_sites = crate::menu::UI_FRAME_CALLS.map(|call_rva| CallSite {
+        call_rva,
+        original_rva: crate::menu::UI_FRAME,
+        replacement: crate::menu::ui_frame as *const c_void,
+    });
+    let menu_match = crate::menu::functions_match(base, size);
 
     unsafe {
         match status(redirect_with_tail_jumps(base, size, &row_sites, &[])) {
@@ -664,6 +672,19 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         match status(redirect_with_tail_jumps(base, size, &look_sites, &[])) {
             Ok(()) => done.look = true,
             Err(e) => notes.push(format!("mouse look hook (camera look input): {e}")),
+        }
+        if !menu_match {
+            notes.push(String::from(
+                "menu hover: UI functions do not match the supported build; menu hover is off",
+            ));
+        } else {
+            match status(redirect_with_tail_jumps(base, size, &menu_sites, &[])) {
+                Ok(()) => match crate::menu::patch_handler(base, size) {
+                    Ok(()) => done.menu = true,
+                    Err(e) => notes.push(format!("menu hover hook (UI handler): {e}")),
+                },
+                Err(e) => notes.push(format!("menu hover hook (UI frame): {e}")),
+            }
         }
     }
     done

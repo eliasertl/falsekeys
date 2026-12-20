@@ -6,6 +6,13 @@
 //! {
 //!   "version": 1,
 //!   "activeProfile": "Profile 1",
+//!   "mouse": {
+//!     "sensitivity": 1,
+//!     "aimSensitivity": 0.7,
+//!     "verticalSensitivity": 1,
+//!     "invertY": false,
+//!     "menuHover": true
+//!   },
 //!   "profiles": {
 //!     "Profile 1": {
 //!       "move_left": ["A"]
@@ -36,6 +43,133 @@ fn validate_profile_name(name: &str) -> Result<(), String> {
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_PROFILE: &str = "Profile 1";
+/// Allowed range of the mouse sensitivity values.
+pub const MOUSE_SENSITIVITY_MIN: f32 = 0.05;
+pub const MOUSE_SENSITIVITY_MAX: f32 = 10.0;
+
+/// The optional `"mouse"` object: mouse look and menu hover settings. A
+/// settings file without it uses these defaults.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MouseSettings {
+    /// Mouse look speed (`1` is the stock speed).
+    pub sensitivity: f32,
+    /// Mouse look speed while aiming (share of `sensitivity`).
+    pub aim_sensitivity: f32,
+    /// Up and down look speed (share of `sensitivity`).
+    pub vertical_sensitivity: f32,
+    /// Move the camera up when the mouse moves up.
+    pub invert_y: bool,
+    /// The menu item under the pointer gets the focus.
+    pub menu_hover: bool,
+}
+
+impl Default for MouseSettings {
+    fn default() -> Self {
+        MouseSettings {
+            sensitivity: 1.0,
+            aim_sensitivity: 0.7,
+            vertical_sensitivity: 1.0,
+            invert_y: false,
+            menu_hover: true,
+        }
+    }
+}
+
+fn mouse_number_in_range(name: &str, value: f64) -> Result<f32, String> {
+    if value.is_finite()
+        && value >= f64::from(MOUSE_SENSITIVITY_MIN)
+        && value <= f64::from(MOUSE_SENSITIVITY_MAX)
+    {
+        Ok(value as f32)
+    } else {
+        Err(format!(
+            "'mouse.{name}' must be between {MOUSE_SENSITIVITY_MIN} and {MOUSE_SENSITIVITY_MAX}, got {value}"
+        ))
+    }
+}
+
+/// A number without needless zeros: `1.0` -> `"1"`, `0.7` -> `"0.7"`. Rust's
+/// shortest float text keeps every value that came from the file or a command.
+fn number_text(value: f32) -> String {
+    format!("{value}")
+}
+
+impl MouseSettings {
+    /// Parses the `"mouse"` object. Missing fields keep their default; a bad
+    /// value is an error.
+    fn from_object(object: &BTreeMap<String, Json>) -> Result<MouseSettings, String> {
+        let mut mouse = MouseSettings::default();
+        for (key, value) in object {
+            match key.as_str() {
+                "sensitivity" | "aimSensitivity" | "verticalSensitivity" => {
+                    let number = value
+                        .as_f64()
+                        .ok_or_else(|| format!("'mouse.{key}' must be a number"))?;
+                    let number = mouse_number_in_range(key, number)?;
+                    match key.as_str() {
+                        "sensitivity" => mouse.sensitivity = number,
+                        "aimSensitivity" => mouse.aim_sensitivity = number,
+                        _ => mouse.vertical_sensitivity = number,
+                    }
+                }
+                "invertY" | "menuHover" => {
+                    let Json::Bool(flag) = value else {
+                        return Err(format!("'mouse.{key}' must be true or false"));
+                    };
+                    if key == "invertY" {
+                        mouse.invert_y = *flag;
+                    } else {
+                        mouse.menu_hover = *flag;
+                    }
+                }
+                other => return Err(format!("unknown mouse setting '{other}'")),
+            }
+        }
+        Ok(mouse)
+    }
+
+    /// One flat bridge string for the status payload:
+    /// `sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1`.
+    pub fn field(&self) -> String {
+        format!(
+            "sensitivity={};aimSensitivity={};verticalSensitivity={};invertY={};menuHover={}",
+            number_text(self.sensitivity),
+            number_text(self.aim_sensitivity),
+            number_text(self.vertical_sensitivity),
+            u8::from(self.invert_y),
+            u8::from(self.menu_hover),
+        )
+    }
+
+    /// Sets one field from a bridge command (`seq|field|value`).
+    pub fn set(&mut self, field: &str, value: &str) -> Result<(), String> {
+        let value = value.trim();
+        let parse_number = |name: &str| -> Result<f32, String> {
+            let number: f64 = value
+                .parse()
+                .map_err(|_| format!("bad number '{value}' for mouse.{name}"))?;
+            mouse_number_in_range(name, number)
+        };
+        let parse_flag = |name: &str| -> Result<bool, String> {
+            match value {
+                "1" | "true" => Ok(true),
+                "0" | "false" => Ok(false),
+                other => Err(format!(
+                    "bad value '{other}' for mouse.{name} (expected true or false)"
+                )),
+            }
+        };
+        match field {
+            "sensitivity" => self.sensitivity = parse_number(field)?,
+            "aimSensitivity" => self.aim_sensitivity = parse_number(field)?,
+            "verticalSensitivity" => self.vertical_sensitivity = parse_number(field)?,
+            "invertY" => self.invert_y = parse_flag(field)?,
+            "menuHover" => self.menu_hover = parse_flag(field)?,
+            other => return Err(format!("unknown mouse setting '{other}'")),
+        }
+        Ok(())
+    }
+}
 
 /// One profile: action id -> list of key names.
 pub type Profile = BTreeMap<String, Vec<String>>;
@@ -45,6 +179,7 @@ pub type Profile = BTreeMap<String, Vec<String>>;
 pub struct Settings {
     pub version: u32,
     pub active_profile: String,
+    pub mouse: MouseSettings,
     pub profiles: BTreeMap<String, Profile>,
 }
 
@@ -60,6 +195,7 @@ impl Default for Settings {
         Settings {
             version: SCHEMA_VERSION,
             active_profile: DEFAULT_PROFILE.to_string(),
+            mouse: MouseSettings::default(),
             profiles,
         }
     }
@@ -204,7 +340,15 @@ impl Settings {
             return Err(format!("activeProfile '{active_profile}' is not in 'profiles'"));
         }
 
-        Ok(Settings { version: SCHEMA_VERSION, active_profile, profiles })
+        let mouse = match root.get("mouse") {
+            None => MouseSettings::default(),
+            Some(value) => {
+                let object = value.as_object().ok_or("'mouse' must be an object")?;
+                MouseSettings::from_object(object)?
+            }
+        };
+
+        Ok(Settings { version: SCHEMA_VERSION, active_profile, mouse, profiles })
     }
 
     /// Adds the default keys of actions that are not in a profile yet, for
@@ -231,6 +375,22 @@ impl Settings {
         out.push_str("{\n");
         out.push_str(&format!("  \"version\": {},\n", self.version));
         out.push_str(&format!("  \"activeProfile\": {},\n", quote(&self.active_profile)));
+        out.push_str("  \"mouse\": {\n");
+        out.push_str(&format!(
+            "    \"sensitivity\": {},\n",
+            number_text(self.mouse.sensitivity)
+        ));
+        out.push_str(&format!(
+            "    \"aimSensitivity\": {},\n",
+            number_text(self.mouse.aim_sensitivity)
+        ));
+        out.push_str(&format!(
+            "    \"verticalSensitivity\": {},\n",
+            number_text(self.mouse.vertical_sensitivity)
+        ));
+        out.push_str(&format!("    \"invertY\": {},\n", self.mouse.invert_y));
+        out.push_str(&format!("    \"menuHover\": {}\n", self.mouse.menu_hover));
+        out.push_str("  },\n");
         out.push_str("  \"profiles\": {");
         if self.profiles.is_empty() {
             out.push_str("}\n}\n");
@@ -356,6 +516,64 @@ mod tests {
         assert_eq!(parsed.profiles["Profile 1"]["attack"], vec!["Left Click".to_string(), "R".to_string()]);
         let again = Settings::from_json(&parsed.to_json_pretty()).expect("re-serialized JSON must parse");
         assert_eq!(again, parsed);
+    }
+
+    #[test]
+    fn old_files_without_mouse_get_defaults() {
+        let text = r#"{"version":1,"activeProfile":"Profile 1","profiles":{"Profile 1":{"move_left":["A"]}}}"#;
+        let parsed = Settings::from_json(text).expect("old file must parse");
+        assert_eq!(parsed.mouse, MouseSettings::default());
+        let again = Settings::from_json(&parsed.to_json_pretty()).expect("written file must parse");
+        assert_eq!(again, parsed);
+    }
+
+    #[test]
+    fn mouse_settings_round_trip_and_validate() {
+        let mut settings = Settings::default();
+        settings.mouse = MouseSettings {
+            sensitivity: 1.5,
+            aim_sensitivity: 0.5,
+            vertical_sensitivity: 0.75,
+            invert_y: true,
+            menu_hover: false,
+        };
+        let text = settings.to_json_pretty();
+        assert!(text.contains("\"invertY\": true"), "text: {text}");
+        let parsed = Settings::from_json(&text).expect("custom mouse must parse");
+        assert_eq!(parsed, settings);
+        assert_eq!(parsed.mouse.field(), "sensitivity=1.5;aimSensitivity=0.5;verticalSensitivity=0.75;invertY=1;menuHover=0");
+        let doc = |mouse: &str| {
+            format!(
+                "{{\"version\":1,\"activeProfile\":\"Profile 1\",\"profiles\":{{\"Profile 1\":{{}}}},\"mouse\":{mouse}}}"
+            )
+        };
+        assert!(Settings::from_json(&doc("{}")).is_ok());
+        assert!(Settings::from_json(&doc("{\"sensitivity\":0}")).is_err());
+        assert!(Settings::from_json(&doc("{\"sensitivity\":11}")).is_err());
+        assert!(Settings::from_json(&doc("{\"aimSensitivity\":\"fast\"}")).is_err());
+        assert!(Settings::from_json(&doc("{\"invertY\":1}")).is_err());
+        assert!(Settings::from_json(&doc("{\"extra\":true}")).is_err());
+        assert!(Settings::from_json(&doc("[]")).is_err());
+    }
+
+    #[test]
+    fn mouse_fields_update_from_commands() {
+        let mut mouse = MouseSettings::default();
+        mouse.set("sensitivity", "2.25").expect("sensitivity");
+        mouse.set("aimSensitivity", "0.4").expect("aim");
+        mouse.set("verticalSensitivity", "0.8").expect("vertical");
+        mouse.set("invertY", "1").expect("invert");
+        mouse.set("menuHover", "false").expect("hover");
+        assert_eq!(mouse.sensitivity, 2.25);
+        assert_eq!(mouse.aim_sensitivity, 0.4);
+        assert_eq!(mouse.vertical_sensitivity, 0.8);
+        assert!(mouse.invert_y);
+        assert!(!mouse.menu_hover);
+        assert!(mouse.set("sensitivity", "0").is_err());
+        assert!(mouse.set("sensitivity", "20").is_err());
+        assert!(mouse.set("aimSensitivity", "x").is_err());
+        assert!(mouse.set("invertY", "maybe").is_err());
+        assert!(mouse.set("unknown", "1").is_err());
     }
 
     #[test]
