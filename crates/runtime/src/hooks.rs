@@ -615,14 +615,21 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
             replacement: lookup_thunk as *const c_void,
         })
         .collect();
-    let map_sites = [CallSite {
-        call_rva: crate::map::CAMERA_CALL,
-        original_rva: crate::map::CAMERA_GET,
-        replacement: crate::map::camera_stub as *const c_void,
-    }];
+    let map_sites = [
+        CallSite {
+            call_rva: crate::map::CAMERA_CALL,
+            original_rva: crate::map::CAMERA_GET,
+            replacement: crate::map::camera_stub as *const c_void,
+        },
+        CallSite {
+            call_rva: crate::map::CENTRE_CALL,
+            original_rva: crate::map::SET_CURSOR,
+            replacement: crate::map::centre_cursor as *const c_void,
+        },
+    ];
     if !crate::map::set_base(base, size) {
         notes.push(String::from(
-            "map: map functions do not match the supported build; wheel zoom is off",
+            "map: map functions do not match the supported build; map controls are off",
         ));
     }
 
@@ -645,7 +652,7 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         }
         match status(redirect_with_tail_jumps(base, size, &map_sites, &[])) {
             Ok(()) => done.map = true,
-            Err(e) => notes.push(format!("map camera hook (world map wheel zoom): {e}")),
+            Err(e) => notes.push(format!("map camera hook (world map controls): {e}")),
         }
     }
     done

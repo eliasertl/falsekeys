@@ -45,10 +45,13 @@ push one at a time. Update this file when an item is done or changes.
       own button prompts.
 - [ ] 11. **Mouse camera, menus, map, weapon wheel and minigames** — mouse
       look, menu and map pointer control, weapon wheel and minigame input.
-      World map wheel zoom is done (`map.rs`: wheel up/down zooms the map
-      in/out through the map's own camera, as truekeys does); the map mouse
-      pointer, drag pan, keyboard pan and interior leave on wheel down stay
-      open.
+      World map controls are done (`map.rs`, ported from truekeys' worldmap.rs):
+      the mouse moves the map's own cursor, a left drag pans (a click without
+      a drag sets a destination), movement keys pan, wheel up/down zooms about
+      the cursor, and wheel down leaves an interior's view. Menus and weapon
+      wheel keys and the wheel hold are done. Open: mouse camera look, menu
+      hover pointer, minigame input, and the radar / phone hold, focus combo,
+      radio menu and keypad hidden mappings.
 - [x] 12. **VODKA keyboard/mouse mode conflict handling** — done: falsekeys
       switches VODKA's `bindings.ini` to `Enabled = 0` (with the old value in
       a comment) and reports it in the log; the game reads it on next start.

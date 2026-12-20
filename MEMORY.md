@@ -627,7 +627,62 @@ tested piece of work.
   the map's mouse cursor/drag pan/keyboard pan, shops, in-car map; only
   scroll in/out on the world map was checked.
 
+## World map mouse and keyboard controls (2026-12-20)
+
+- `crates/runtime/src/map.rs` is now the full map portion of truekeys'
+  `worldmap.rs` (GPL-3.0, credited in NOTICE): `PROLOGUES` checks all 10 map
+  functions, the map open hook (camera call) applies queued pan
+  (`world_delta` + `ADD_TARGET`), drag (`SCREEN_TO_MAP` from/to, `DRAG_INVERT`
+  off), zoom about the cursor, the mouse cursor (`CURSOR_SETUP`, `CURSOR_SHOWN`,
+  `SET_CURSOR`, camera `+0x48B = 2`), and interior leave on wheel down
+  (`LEAVE_INTERIOR`, skipped while manager `+0x486` holds it). A second call
+  site (`CENTRE_CALL 0x0232_3392` -> `SET_CURSOR 0x0232_46D0`) is redirected
+  to `centre_cursor`, so the map update stops forcing the pad's centred
+  cursor once the mouse moved. `keyboard_pan_step` (300 px/s, ramps from a
+  quarter over 150 ms, no diagonal bonus) and `sin_cos` are ported from
+  truekeys.
+- `crates/runtime/src/win.rs`: `GetClientRect`, `ClientToScreen`,
+  `GetCursorPos` (plus `Rect`, `Point`). `input.rs` reads the Windows cursor
+  in the game window's client area each tick, calls `map::cursor_to` on
+  movement, and uses the left button: movement over 30 px while held starts a
+  drag (logs `input: map drag` and drags the map); release without drag is a
+  120 ms tap of the `menu_accept` game action ids (sets destination / removes
+  it). On the map, left-click bindings and the pan keys' bindings are skipped
+  so they do not also fire attack or menu stick actions.
+- Pan keys are the active profile's `move_forward`, `move_backward`,
+  `move_left`, `move_right` keys (stock W/S/A/D), as truekeys uses the
+  on-foot walk keys; a key hold pans with the keyboard ramp and does not move
+  the menu selection. Wheel notches go to `map::zoom` (negative notches set
+  the interior back-out).
+- Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
+  falsekeys-runtime` 12 passed (4 new map tests: pan ramp, north-up move,
+  heading turn, sin/cos), release build OK.
+- Tested in the real game (pid 2872, log has `map camera on`, no map error):
+  M opened the map (`input: map open`); moving the Windows cursor moved the
+  map's cursor circle to the same spot; dragging 2400,700 -> 1400,700 logged
+  `input: map drag` and panned the map with the cursor; W held 0.5 s and 0.2 s
+  panned north and S 0.2 s panned back to the same view (C recentered first);
+  a 0.15 s left click at 1000,800 set a Destination waypoint and changed the
+  hint to `REMOVE DESTINATION`; 3 wheel notches up zoomed in about the
+  cursor; Esc/M not tested after; no errors in `falsekeys.log`.
+- Not tested: interior map views (wheel-down leave-interior not seen; no
+  interior visited), the map's heading rotation during pan beyond north-up,
+  a click on a blip (destination was set on open map ground), high-resolution
+  wheel fractions, and the mouse cursor when VODKA pins or hides the Windows
+  cursor (only the Windows cursor path is implemented; no raw-mouse fallback
+  yet). Open map cursor over the VODKA overlay was not checked.
+
 ## Test log
+
+### 2026-12-20: world map mouse and keyboard controls
+
+- Built release, 40 controls + 12 runtime tests pass; installed DLL; started
+  VODKA 0.8.1 launcher, game pid 2872. `falsekeys.log`:
+  `hooks: ... map camera on`, `input: map open`, `input: map drag`, no map
+  errors. Screenshots `.local/m1.jpg` (map open), `.local/m2.jpg` (cursor at
+  2400,700), `.local/m3.jpg` (drag pan), `.local/m5.jpg` (C recenter),
+  `.local/m6.jpg` (W pan), `.local/m8.jpg` (S pan back), `.local/m13.jpg`
+  (click destination), `.local/m14.jpg` (wheel zoom in).
 
 ### 2026-12-19: map wheel zoom
 

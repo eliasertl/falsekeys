@@ -34,6 +34,12 @@ const KEY_DOWN: u8 = 0x80;
 /// How long one mouse-wheel notch holds its key, and the gap before the next.
 const WHEEL_MS: u64 = 120;
 const WHEEL_GAP_MS: u64 = 130;
+/// World map controls (truekeys' stock values): keyboard pan speed (screen
+/// pixels per second), how far a left drag moves before it pans instead of
+/// clicking, and how long a map click holds its accept tap.
+const MAP_PAN_SPEED: f32 = 300.0;
+const MAP_CLICK_SLOP: i32 = 30;
+const MAP_CLICK_MS: u64 = 120;
 /// The game actions truekeys binds as native keys on foot (its `[native]`
 /// section: the on-foot keys, the F16 to F23 keys and the extra actions of
 /// each on-foot pad button), with the key code each native mapping list holds
@@ -477,8 +483,26 @@ struct InputState {
     in_menu: bool,
     /// Whether the cellphone HUD was visible (its keys work beside gameplay).
     phone_on: bool,
-    /// Whether the world map was open and drawn (the wheel zooms the map).
+    /// Whether the world map was open and drawn (the mouse and keys control the map).
     on_map: bool,
+    /// The active profile's movement keys (up, down, left, right) that pan the map.
+    map_pan_keys: [Option<u16>; 4],
+    /// The keyboard pan in progress: (x, y direction, start ms).
+    map_pan_run: Option<(i32, i32, u64)>,
+    /// When the map step last ran (ms).
+    map_step_ms: u64,
+    /// Whether the left button was held on the map, how far it moved and
+    /// whether it became a drag.
+    map_button: bool,
+    map_moved: i32,
+    map_dragging: bool,
+    /// The mouse point in the game window's client area: (x, y share, width,
+    /// height in pixels).
+    map_cursor_last: Option<(f32, f32, f32, f32)>,
+    /// Until when a map click holds the menu accept tap (ms; 0: none).
+    map_click_until: u64,
+    /// The game action ids a map click taps (the menu accept targets).
+    map_click_targets: Vec<usize>,
 }
 
 static STATE: Mutex<Option<InputState>> = Mutex::new(None);
@@ -520,8 +544,50 @@ fn recompile(state: &mut InputState, settings: &Settings) {
         targets
     ));
     state.bindings = compiled;
+    state.map_pan_keys = map_pan_keys(settings);
     state.last.clear();
     state.hist.clear();
+}
+
+/// The keys of the active profile's movement actions (move forward, backward,
+/// left, right): they pan the map, as truekeys' on-foot walk keys do.
+fn map_pan_keys(settings: &Settings) -> [Option<u16>; 4] {
+    let profile = settings.profiles.get(&settings.active_profile);
+    ["move_forward", "move_backward", "move_left", "move_right"].map(|id| {
+        profile.and_then(|p| p.get(id)).and_then(|keys| {
+            keys.iter().find_map(|k| {
+                let code = keymap::key_code(k)?;
+                (code < 0x100 && !keymap::is_mouse_button(code)).then_some(code)
+            })
+        })
+    })
+}
+
+/// The Windows cursor in the game window's client area: (x, y as a share of
+/// the client area, client width, client height). None when outside the
+/// window's process reach or the window has no client area.
+fn cursor_in_client(hwnd: Hwnd) -> Option<(f32, f32, f32, f32)> {
+    unsafe {
+        let mut rect = win::Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        if win::GetClientRect(hwnd, &mut rect) == 0 {
+            return None;
+        }
+        let mut origin = win::Point { x: 0, y: 0 };
+        if win::ClientToScreen(hwnd, &mut origin) == 0 {
+            return None;
+        }
+        let mut pos = win::Point { x: 0, y: 0 };
+        if win::GetCursorPos(&mut pos) == 0 {
+            return None;
+        }
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let nx = ((pos.x - origin.x) as f32 / w as f32).clamp(0.0, 1.0);
+        let ny = ((pos.y - origin.y) as f32 / h as f32).clamp(0.0, 1.0);
+        Some((nx, ny, w as f32, h as f32))
+    }
 }
 
 /// Tries to find the game image and install the hooks. Safe to call in a
@@ -623,6 +689,14 @@ fn start() -> Result<(), String> {
         .iter()
         .filter_map(|name| resolve_name(&hashes, name))
         .collect();
+    let map_click_targets: Vec<usize> = {
+        let mut ids: Vec<usize> = game_actions::targets("menu_accept", "Enter")
+            .iter()
+            .filter_map(|(name, _)| resolve_name(&hashes, name))
+            .collect();
+        ids.dedup();
+        ids
+    };
     let mut state = InputState {
         hashes,
         bindings: Vec::new(),
@@ -637,6 +711,15 @@ fn start() -> Result<(), String> {
         in_menu: false,
         phone_on: false,
         on_map: false,
+        map_pan_keys: [None; 4],
+        map_pan_run: None,
+        map_step_ms: 0,
+        map_button: false,
+        map_moved: 0,
+        map_dragging: false,
+        map_cursor_last: None,
+        map_click_until: 0,
+        map_click_targets,
     };
     recompile(&mut state, &settings);
     if let Ok(mut guard) = STATE.lock() {
@@ -853,17 +936,28 @@ fn tick() {
         log::line(if phone { "input: phone open" } else { "input: phone closed" });
     }
 
+    let table = read_game_keyboard(base);
+    let focused = focus.is_some();
+
     // The world map: while its camera was drawn within the last 300 ms the
-    // wheel zooms the map (truekeys' [map] section clears WheelUp/WheelDown
-    // and zooms through the map's own camera instead).
+    // mouse moves its cursor, a left drag and the movement keys pan it and the
+    // wheel zooms it (truekeys' [map] section clears WheelUp/WheelDown and
+    // zooms through the map's own camera instead).
     let on_map = menu && map::open(now, 300);
     if on_map != state.on_map {
         state.on_map = on_map;
+        map::clear();
+        state.map_pan_run = None;
+        state.map_button = false;
+        state.map_moved = 0;
+        state.map_dragging = false;
+        state.map_cursor_last = None;
+        state.map_step_ms = now;
         if on_map {
             state.wheel_queue = 0;
             state.wheel_until = [0; 2];
         } else {
-            map::clear();
+            state.map_click_until = 0;
         }
         log::line(if on_map { "input: map open" } else { "input: map closed" });
     }
@@ -891,12 +985,82 @@ fn tick() {
         }
     }
 
-    let table = read_game_keyboard(base);
-    let focused = focus.is_some();
+    if on_map {
+        let dt = now.saturating_sub(state.map_step_ms).min(100);
+        state.map_step_ms = now;
+        // The movement keys pan the map and do not reach the menu aliases.
+        let [up, down, left, right] = state
+            .map_pan_keys
+            .map(|k| k.is_some_and(|code| key_down(code, &table, focused, now, [0; 2])));
+        let (x, y) = (i32::from(right) - i32::from(left), i32::from(down) - i32::from(up));
+        if (x, y) == (0, 0) || !focused {
+            state.map_pan_run = None;
+        } else {
+            let start = state
+                .map_pan_run
+                .filter(|&(ox, oy, _)| (ox, oy) == (x, y))
+                .map_or(now, |(_, _, start)| start);
+            state.map_pan_run = Some((x, y, start));
+            if dt != 0 {
+                let (dx, dy) =
+                    map::keyboard_pan_step(x, y, now.saturating_sub(start), dt, MAP_PAN_SPEED);
+                map::pan(dx, dy);
+            }
+        }
+        // Left button: a drag pans the map; a click without a drag is a menu
+        // accept tap on release. The mouse cursor is the Windows cursor in the
+        // game window's client area.
+        let button = focused && win::async_key_down(0x01);
+        if button && !state.map_button {
+            state.map_moved = 0;
+            state.map_dragging = false;
+        }
+        if !button && state.map_button && !state.map_dragging {
+            state.map_click_until = now + MAP_CLICK_MS;
+        }
+        if !button {
+            state.map_dragging = false;
+        }
+        state.map_button = button;
+        if let Some(hwnd) = focus {
+            if let Some((nx, ny, w, h)) = cursor_in_client(hwnd) {
+                if let Some((px, py, pw, ph)) = state.map_cursor_last {
+                    let (dx, dy) = (nx - px, ny - py);
+                    if button && (dx != 0.0 || dy != 0.0) {
+                        state.map_moved +=
+                            ((dx.abs() * pw) + (dy.abs() * ph)).round() as i32;
+                        if state.map_moved > MAP_CLICK_SLOP && !state.map_dragging {
+                            state.map_dragging = true;
+                            log::line("input: map drag");
+                        }
+                    }
+                }
+                if state
+                    .map_cursor_last
+                    .map(|(px, py, _, _)| px != nx || py != ny)
+                    .unwrap_or(true)
+                {
+                    map::cursor_to(nx, ny, state.map_dragging);
+                }
+                state.map_cursor_last = Some((nx, ny, w, h));
+            }
+        }
+    }
+
     let mut values: BTreeMap<usize, f32> = BTreeMap::new();
     let mut wheel_open = false;
     let mut aiming = false;
     for binding in &state.bindings {
+        if on_map
+            && (binding.code == 0x01
+                || state
+                    .map_pan_keys
+                    .iter()
+                    .flatten()
+                    .any(|&k| k == binding.code))
+        {
+            continue;
+        }
         if key_down(binding.code, &table, focused, now, state.wheel_until) {
             if binding.action_id == "weapon_wheel" {
                 wheel_open = true;
@@ -907,6 +1071,11 @@ fn tick() {
             for &(id, value) in &binding.targets {
                 *values.entry(id).or_insert(0.0) += value;
             }
+        }
+    }
+    if on_map && now < state.map_click_until {
+        for &id in &state.map_click_targets {
+            *values.entry(id).or_insert(0.0) += 1.0;
         }
     }
 

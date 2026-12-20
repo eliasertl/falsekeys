@@ -28,9 +28,12 @@ pressed-bit hooks, and the per-frame step hook) and the keyboard table, name
 hash and per-frame key reading in crates/runtime/src/input.rs and
 game.rs are adapted from truekeys' crates/controls/src/hooks.rs,
 crates/host/src/{hook,hooks,keys,hash}.rs and the core of
-crates/controls/src/lib.rs. truekeys' camera, menus, weapon equip, pressure
-meter and minigame handling are not ported yet. All adapted files keep a
-GPL-3.0 note that says they come from truekeys.
+crates/controls/src/lib.rs. crates/runtime/src/native.rs (native key bindings)
+is adapted from truekeys' KEYBIND block and crates/controls/src/srclookup.rs,
+and crates/runtime/src/map.rs (world map cursor, pan, drag and wheel zoom) is
+adapted from truekeys' crates/controls/src/worldmap.rs. truekeys' camera,
+menus, weapon equip, pressure meter and minigame handling are not ported yet.
+All adapted files keep a GPL-3.0 note that says they come from truekeys.
 
 VISE
 ----

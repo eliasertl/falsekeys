@@ -32,6 +32,22 @@ pub struct MemoryBasicInformation {
 
 pub type WndProc = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetCurrentProcess() -> *mut c_void;
@@ -51,6 +67,9 @@ extern "system" {
     pub fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     pub fn CallWindowProcW(prev: isize, hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
+    pub fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
+    pub fn ClientToScreen(hwnd: Hwnd, point: *mut Point) -> i32;
+    pub fn GetCursorPos(point: *mut Point) -> i32;
 }
 
 /// Milliseconds since the system started.
