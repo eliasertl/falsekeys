@@ -519,6 +519,19 @@ struct InputState {
     lr_tap: Option<(u16, u64)>,
     /// The last pointer position inside the game window (share of the client area).
     menu_pointer: (f32, f32),
+    /// The weapon wheel's game action ids for the pointer's x / y axes.
+    wheel_x_ids: [Option<usize>; 2],
+    wheel_y_ids: [Option<usize>; 2],
+    /// The lockpick minigame stick actions (left, right, single and snap gun).
+    mg_ids: [Option<usize>; 8],
+    /// The mouse pointer scale for the wheel and minigames (mouse sensitivity).
+    pointer_sensitivity: f32,
+    /// The wheel pointer and whether the wheel was open last frame.
+    wheel_ptr: (f32, f32),
+    wheel_was_open: bool,
+    /// The minigame pointer and whether a lockpick minigame was open last frame.
+    mg_ptr: (f32, f32),
+    mg_was: bool,
 }
 
 static STATE: Mutex<Option<InputState>> = Mutex::new(None);
@@ -562,6 +575,7 @@ fn recompile(state: &mut InputState, settings: &Settings) {
     state.bindings = compiled;
     state.map_pan_keys = map_pan_keys(settings);
     state.menu_hover = settings.mouse.menu_hover;
+    state.pointer_sensitivity = settings.mouse.sensitivity;
     state.last.clear();
     state.hist.clear();
     camera::set_mouse(&settings.mouse);
@@ -648,7 +662,7 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {}, menu hover {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {}, menu hover {}, right stick {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
@@ -656,7 +670,11 @@ fn start() -> Result<(), String> {
         if installed.map { "on" } else { "OFF" },
         if installed.look { "on" } else { "OFF" },
         if installed.menu { "on" } else { "OFF" },
+        if installed.stick { "on" } else { "OFF" },
     ));
+    if !installed.stick {
+        log::line("hooks: right stick hook failed; the weapon wheel pointer is off");
+    }
     for note in notes {
         log::line(&format!("hooks: {note}"));
     }
@@ -717,6 +735,25 @@ fn start() -> Result<(), String> {
         ids.dedup();
         ids
     };
+    let mind = |name: &str| resolve_name(&hashes, name);
+    let wheel_x_ids = [
+        mind("HUD_QUICK_SELECT_RIGHT_AXIS_X"),
+        mind("RADIAL_MENU_NAV_LR"),
+    ];
+    let wheel_y_ids = [
+        mind("HUD_QUICK_SELECT_RIGHT_AXIS_Y"),
+        mind("RADIAL_MENU_NAV_UD"),
+    ];
+    let mg_ids = [
+        mind("LOCKPICK_LEFT_LR"),
+        mind("LOCKPICK_LEFT_UD"),
+        mind("LOCKPICK_RIGHT_LR"),
+        mind("LOCKPICK_RIGHT_UD"),
+        mind("LOCKPICK_SINGLE_STICK_LR"),
+        mind("LOCKPICK_SINGLE_STICK_UD"),
+        mind("SNAPGUN_LR"),
+        mind("SNAPGUN_UD"),
+    ];
     let mut state = InputState {
         hashes,
         bindings: Vec::new(),
@@ -746,6 +783,14 @@ fn start() -> Result<(), String> {
         lr_next: 0,
         lr_tap: None,
         menu_pointer: (0.5, 0.5),
+        wheel_x_ids,
+        wheel_y_ids,
+        mg_ids,
+        pointer_sensitivity: settings.mouse.sensitivity,
+        wheel_ptr: (0.0, 0.0),
+        wheel_was_open: false,
+        mg_ptr: (0.0, 0.0),
+        mg_was: false,
     };
     recompile(&mut state, &settings);
     if let Ok(mut guard) = STATE.lock() {
@@ -975,6 +1020,18 @@ fn tick() {
     let table = read_game_keyboard(base);
     let focused = focus.is_some();
 
+    // Lockpick minigames (slim jim, hotwire, snap gun) read their stick
+    // actions while one is open (truekeys' minigame detection).
+    for (slot, id) in hooks::MINIGAME_STATES.iter().zip(state.mg_ids) {
+        // SAFETY: the game image is mapped; action_state handles missing rows.
+        let st = id
+            .and_then(|id| unsafe { hooks::action_state(base, id) })
+            .unwrap_or(0);
+        slot.store(st, Ordering::Relaxed);
+    }
+    let mg_seen = hooks::minigame_frame();
+    let lockpick = mg_seen != 0 && hooks::frame().wrapping_sub(mg_seen) <= 6;
+
     // The world map: while its camera was drawn within the last 300 ms the
     // mouse moves its cursor, a left drag and the movement keys pan it and the
     // wheel zooms it (truekeys' [map] section clears WheelUp/WheelDown and
@@ -1162,14 +1219,81 @@ fn tick() {
             }
         }
     }
+    // The mouse pointer in the weapon wheel (truekeys mouse()): the counts
+    // move a point inside the stick circle; past 0.3 it drives the wheel's
+    // right-stick actions and the pad's right stick.
+    let mut next_rstick: Option<(f32, f32)> = None;
+    if wheel_open {
+        if !state.wheel_was_open {
+            state.wheel_ptr = (0.0, 0.0);
+            log::line("input: weapon wheel open (mouse moves the pointer)");
+        }
+        state.wheel_was_open = true;
+        let (dx, dy) = camera::take_counts();
+        let s = 0.004 * state.pointer_sensitivity;
+        let (mut x, mut y) = (
+            state.wheel_ptr.0 + dx as f32 * s,
+            state.wheel_ptr.1 + dy as f32 * s,
+        );
+        let len = (x * x + y * y).sqrt();
+        if len > 1.0 {
+            x /= len;
+            y /= len;
+        }
+        state.wheel_ptr = (x, y);
+        if len > 0.3 {
+            for (ids, v) in [(state.wheel_x_ids, x), (state.wheel_y_ids, y)] {
+                for id in ids.into_iter().flatten() {
+                    *values.entry(id).or_insert(0.0) += v;
+                }
+            }
+            next_rstick = Some((x, y));
+        }
+    } else if state.wheel_was_open {
+        state.wheel_was_open = false;
+        log::line("input: weapon wheel closed");
+    }
+    // Lockpick minigames (truekeys): the mouse is the right stick there, and
+    // WASD keeps driving the left stick.
+    if lockpick != state.mg_was {
+        state.mg_was = lockpick;
+        state.mg_ptr = (0.0, 0.0);
+        log::line(if lockpick {
+            "input: minigame open (mouse moves the right stick)"
+        } else {
+            "input: minigame closed"
+        });
+    }
+    if lockpick {
+        let (dx, dy) = camera::take_counts();
+        let s = 0.004 * state.pointer_sensitivity;
+        let (mut x, mut y) = (
+            state.mg_ptr.0 + dx as f32 * s,
+            state.mg_ptr.1 + dy as f32 * s,
+        );
+        let len = (x * x + y * y).sqrt();
+        if len > 1.0 {
+            x /= len;
+            y /= len;
+        }
+        state.mg_ptr = (x, y);
+        // Stick axes: right is +, down is + (as the mouse).
+        for (id, v) in state.mg_ids[2..].iter().zip([x, y, x, y, x, y]) {
+            let Some(id) = *id else { continue };
+            if v != 0.0 {
+                *values.entry(id).or_insert(0.0) += v;
+            }
+        }
+    }
+    hooks::set_right_stick(next_rstick);
     if on_map && now < state.map_click_until {
         for &id in &state.map_click_targets {
             *values.entry(id).or_insert(0.0) += 1.0;
         }
     }
     // Mouse look: the mouse turns the camera in gameplay (not in menus or on
-    // the map, and not while the weapon wheel is held).
-    let look_active = focused && !menu && !wheel_open;
+    // the map, not while the weapon wheel is held and not in a minigame).
+    let look_active = focused && !menu && !wheel_open && !lockpick;
     camera::set_native(look_active, aiming);
 
     // Native key path: hold the key of each on-foot native action while the

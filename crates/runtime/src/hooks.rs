@@ -56,6 +56,68 @@ const HOLD_WATCH_CALL: u32 = 0x04FA_545A;
 const INPUT_UPDATE: u32 = 0x041C_B8E0;
 const INPUT_UPDATE_CALL: u32 = 0x0223_303A;
 
+/// The pad's right stick writer and its one call site (truekeys hooks.rs):
+/// while falsekeys has a pointer for the weapon wheel, the writer gets that
+/// pointer instead of the pad's stick.
+const WRITE_RIGHT_STICK: u32 = 0x020C_D2B0;
+const RIGHT_STICK_CALL: u32 = 0x007A_4689;
+static RSTICK: AtomicU32 = AtomicU32::new(0);
+static RX: AtomicU32 = AtomicU32::new(0);
+static RY: AtomicU32 = AtomicU32::new(0);
+
+/// Sets the right stick the pad writer uses (Some: override, None: the pad's).
+pub fn set_right_stick(stick: Option<(f32, f32)>) {
+    match stick {
+        Some((x, y)) => {
+            RX.store(x.to_bits(), Ordering::Relaxed);
+            RY.store(y.to_bits(), Ordering::Relaxed);
+            RSTICK.store(1, Ordering::Relaxed);
+        }
+        None => RSTICK.store(0, Ordering::Relaxed),
+    }
+}
+
+unsafe extern "system" fn write_right_stick(device: *mut u8, x: f32, y: f32) {
+    let base = BASE.load(Ordering::Relaxed);
+    let (x, y) = if RSTICK.load(Ordering::Relaxed) != 0 {
+        (
+            f32::from_bits(RX.load(Ordering::Relaxed)),
+            f32::from_bits(RY.load(Ordering::Relaxed)),
+        )
+    } else {
+        (x, y)
+    };
+    let w: unsafe extern "system" fn(*mut u8, f32, f32) =
+        core::mem::transmute(base + WRITE_RIGHT_STICK as usize);
+    w(device, x, y);
+}
+
+/// Game frames run so far (counted in the input update hook).
+static FRAME: AtomicU32 = AtomicU32::new(0);
+/// The lockpick minigame actions' state pointers (truekeys hooks.rs): a row
+/// read of one of them marks the frame as inside a minigame.
+pub static MINIGAME_STATES: [AtomicUsize; 8] = [const { AtomicUsize::new(0) }; 8];
+static MINIGAME_FRAME: AtomicU32 = AtomicU32::new(0);
+
+pub fn frame() -> u32 {
+    FRAME.load(Ordering::Relaxed)
+}
+
+/// The game frame a minigame action was last read in (0: never).
+pub fn minigame_frame() -> u32 {
+    MINIGAME_FRAME.load(Ordering::Relaxed)
+}
+
+#[inline(always)]
+fn minigame_seen(state: usize) {
+    for slot in &MINIGAME_STATES {
+        if slot.load(Ordering::Relaxed) == state {
+            MINIGAME_FRAME.store(FRAME.load(Ordering::Relaxed), Ordering::Relaxed);
+            return;
+        }
+    }
+}
+
 /// The input mapper's source lookup (`0x05091FF0(table, out, &key)`). Ported
 /// from truekeys' `srclookup.rs`: the mapper's walk over a context's mappings
 /// calls it for each mapping's sources with the mapping slot in r12. The call
@@ -216,6 +278,7 @@ unsafe fn row(count: u32, rows: *const Row, index: u32, state: *const u8) -> *co
     if index != 0 || original.is_null() || state.is_null() {
         return original;
     }
+    minigame_seen(state as usize);
     let Some(slot) = find_slot(state as usize) else {
         return original;
     };
@@ -354,6 +417,7 @@ unsafe extern "system" fn input_update() {
     let base = BASE.load(Ordering::Relaxed);
     let update: unsafe extern "system" fn() = core::mem::transmute(base + INPUT_UPDATE as usize);
     update();
+    FRAME.fetch_add(1, Ordering::Relaxed);
     let hook = FRAME_HOOK.load(Ordering::Acquire);
     if hook != 0 {
         // SAFETY: FRAME_HOOK only ever holds a `fn()` (set_frame_hook).
@@ -551,6 +615,7 @@ pub struct Installed {
     pub map: bool,
     pub look: bool,
     pub menu: bool,
+    pub stick: bool,
 }
 
 /// Installs the action-value, pressed-bit and input-update hooks. Each group
@@ -647,6 +712,11 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         replacement: crate::menu::ui_frame as *const c_void,
     });
     let menu_match = crate::menu::functions_match(base, size);
+    let stick_sites = [CallSite {
+        call_rva: RIGHT_STICK_CALL,
+        original_rva: WRITE_RIGHT_STICK,
+        replacement: write_right_stick as *const c_void,
+    }];
 
     unsafe {
         match status(redirect_with_tail_jumps(base, size, &row_sites, &[])) {
@@ -672,6 +742,10 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         match status(redirect_with_tail_jumps(base, size, &look_sites, &[])) {
             Ok(()) => done.look = true,
             Err(e) => notes.push(format!("mouse look hook (camera look input): {e}")),
+        }
+        match status(redirect_with_tail_jumps(base, size, &stick_sites, &[])) {
+            Ok(()) => done.stick = true,
+            Err(e) => notes.push(format!("right stick hook (weapon wheel pointer): {e}")),
         }
         if !menu_match {
             notes.push(String::from(

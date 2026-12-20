@@ -839,7 +839,50 @@ tested piece of work.
   shows the world at 60 FPS / 20 real FPS. Tests: 44 controls + 16 runtime
   pass, release build OK.
 
+## Weapon wheel and minigame mouse pointer (2026-12-20)
+
+- `crates/runtime/src/hooks.rs`: ported truekeys' right-stick pad writer hook
+  (`RIGHT_STICK_CALL 0x007A_4689` -> `WRITE_RIGHT_STICK 0x020C_D2B0`,
+  `set_right_stick`), the game frame counter (bumped in the input update
+  hook) and the lockpick minigame detection (row reads of the 8
+  `LOCKPICK_*` / `LOCKPICK_SINGLE_STICK_*` / `SNAPGUN_*` states stamp
+  `MINIGAME_FRAME`; a stamp within 6 frames means a minigame is open).
+  The startup hooks line now ends `right stick on/OFF`.
+- `crates/runtime/src/camera.rs`: `take_counts()` drains the raw mouse counts
+  for the wheel pointer and minigames instead of the camera.
+- `crates/runtime/src/input.rs`: while the weapon wheel key is held, the
+  mouse counts move a pointer inside the stick circle (0.004 x mouse
+  sensitivity per count, clamped to 1.0); past length 0.3 it drives
+  `HUD_QUICK_SELECT_RIGHT_AXIS_X/_Y` and `RADIAL_MENU_NAV_LR/_UD` as values
+  and overrides the pad right stick. While a lockpick minigame is open, the
+  mouse is the right stick: the pointer drives `LOCKPICK_RIGHT_LR/_UD`,
+  `LOCKPICK_SINGLE_STICK_LR/_UD` and `SNAPGUN_LR/_UD`; WASD still drives the
+  left stick. Native mouse look is off in both states. Logs
+  `input: weapon wheel open (mouse moves the pointer)` / `closed` and
+  `input: minigame open (mouse moves the right stick)` / `closed`.
+- Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
+  falsekeys-runtime` 16 passed, release build OK.
+- Tested in the real game (pid 29756, `hooks: ... right stick on`, no error
+  lines): Tab held opened the weapon wheel; relative mouse moves moved the
+  highlight from Unarmed to the Convict Kalinga .50 (`.local/w3a.jpg` ->
+  `.local/w3b.jpg`), a left click equipped it and the HUD showed the pistol
+  with 7 / 49 ammo after releasing Tab (`.local/w4b.jpg`). Not tested: a real
+  lockpick minigame (slim jim / key copying / hotwire / snap gun; no minigame
+  was reached in this run, so the minigame mouse path is built but not seen
+  in game).
+
 ## Test log
+
+### 2026-12-20: weapon wheel and minigame mouse pointer
+
+- Built release, 40 controls + 16 runtime tests pass; installed DLL and Lua;
+  started VODKA 0.8.1 launcher, game pid 29756. `falsekeys.log`: `hooks: ...
+  menu hover on, right stick on`; `input: weapon wheel open (mouse moves the
+  pointer)` / `closed`; `input: minigame ...` did not appear (no minigame
+  reached). Screenshots `.local/w2.jpg` (wheel open), `.local/w3a.jpg` /
+  `.local/w3b.jpg` (highlight moved from Unarmed to Convict Kalinga .50 by
+  mouse), `.local/w4a.jpg` (click on the wheel) and `.local/w4b.jpg` (pistol
+  equipped in the world). Minigame mouse not tested in game.
 
 ### 2026-12-20: shared read helper (audit follow-up)
 

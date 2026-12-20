@@ -261,6 +261,12 @@ pub fn start_raw_input() {
     }
 }
 
+/// Drains the mouse counts gathered since the last call (the wheel pointer and
+/// the lockpick minigames use them instead of the camera).
+pub fn take_counts() -> (i32, i32) {
+    RAW_DELTA.take()
+}
+
 pub fn set_focused(focused: bool) {
     let was = RAW_FOCUSED.swap(focused, Ordering::Relaxed);
     if was && !focused {
