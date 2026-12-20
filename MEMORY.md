@@ -807,7 +807,48 @@ tested piece of work.
   A mouse drag on the slider bar did nothing: VISE pages take keyboard /
   gamepad input, so sliders change with Left / Right and switches with Enter.
 
+## World FPS drop from per-frame VirtualQuery (2026-12-20)
+
+- Report: in the world the game fell from 20 FPS (VODKA's frame cap) to
+  10-13 FPS (70-90 ms frames, CPU and GPU under 50 %) since native keys.
+- Diagnosis (temporary timing in the per-frame step, now removed): in menus
+  and loading the tick took 0.1 ms, in the world 64 ms average (max 84 ms),
+  and 63.7 ms of that was `phone_open` alone. The native key part took
+  0.06 ms, the binding scan 0.02-0.1 ms, and the hook call counts were small
+  (about 210 row reads, 6 pressed-bit calls, 7 source lookups and 1 look
+  call per frame). `phone_open` and `in_menu` read game memory through
+  `game::readable`, which calls `VirtualQuery` for every field. In the world
+  `VirtualQuery` blocked for milliseconds per call on the process
+  address-space lock held by the streaming threads; falsekeys used almost no
+  CPU, the game's main thread only waited.
+- Fix (`crates/runtime/src/input.rs`): new `safe_read` using
+  `ReadProcessMemory` on the current process (fault-free, no `VirtualQuery`),
+  used by `phone_open` (all r8/r16/r32/r64 helpers) and `in_menu` (player
+  pointer). `game::readable` stays for startup checks (`start`,
+  `map::set_base`, `find_and_store`), which do not run per frame.
+- Tested in the real game (VODKA 0.8.1, game pid 25968): with the old build
+  in the world 12.2-12.5 FPS, tick avg 63.8 ms, phone avg 63.7 ms; with the
+  fix 20.0 FPS (VODKA's cap, window title `20 fps 50.0 ms/frame`), VODKA
+  overlay 60 FPS with 20 real FPS (3x DLSS frame generation), tick 0.27 ms
+  including the phone check (25-35 us). Phone still detected: N opened it
+  (`input: phone open`, `.local/final2.jpg`, 60 FPS / 20 real FPS with the
+  phone UI), Left Ctrl closed it (`input: phone closed`); `.local/final1.jpg`
+  shows the world at 60 FPS / 20 real FPS. Tests: 44 controls + 16 runtime
+  pass, release build OK.
+
 ## Test log
+
+### 2026-12-20: world FPS fix (VirtualQuery in phone check)
+
+- Built release, 44 controls + 16 runtime tests pass; installed DLL. VODKA
+  0.8.1 launcher Play at desktop 2468,1358; account picker with
+  `.local/holdkey.py 0.4 enter`; window `Americas | VODKA 20 fps 50.0
+  ms/frame`.
+- Before fix (pid 38556): in the world 12.2-12.5 FPS, tick 63.8 ms of which
+  `phone_open` 63.7 ms. After fix (pid 25968): 20.0 FPS cap restored
+  (`final1.jpg`, overlay 60 FPS / 20 real FPS with 3x frame generation);
+  N opens the phone (`final2.jpg`), Left Ctrl closes it; no error lines in
+  `falsekeys.log`.
 
 ### 2026-12-20: mouse settings and menu hover
 
