@@ -31,8 +31,11 @@ crates/host/src/{hook,hooks,keys,hash}.rs and the core of
 crates/controls/src/lib.rs. crates/runtime/src/native.rs (native key bindings)
 is adapted from truekeys' KEYBIND block and crates/controls/src/srclookup.rs,
 and crates/runtime/src/map.rs (world map cursor, pan, drag and wheel zoom) is
-adapted from truekeys' crates/controls/src/worldmap.rs. truekeys' camera,
-menus, weapon equip, pressure meter and minigame handling are not ported yet.
+adapted from truekeys' crates/controls/src/worldmap.rs. crates/runtime/src/camera.rs
+(mouse look through the camera's look input, raw mouse input and the
+gameplay cursor lock) is adapted from truekeys' crates/controls/src/camera.rs
+and crates/controls/src/confine.rs. truekeys' menus, weapon equip, pressure
+meter and minigame handling are not ported yet.
 All adapted files keep a GPL-3.0 note that says they come from truekeys.
 
 VISE

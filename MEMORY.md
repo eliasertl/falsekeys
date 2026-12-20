@@ -672,7 +672,68 @@ tested piece of work.
   cursor (only the Windows cursor path is implemented; no raw-mouse fallback
   yet). Open map cursor over the VODKA overlay was not checked.
 
+## Mouse look and cursor lock (2026-12-20)
+
+- `crates/runtime/src/camera.rs` is the native mouse look and cursor lock
+  from truekeys' `camera.rs` and `confine.rs` (GPL-3.0, credited in NOTICE).
+  Two call sites of the look function (`LOOK_PULL 0x00E4_E3D0` at
+  `0x0322_0CD3` and `0x0420_A142`) are redirected through `look_pull`, which
+  calls the stock function and adds the mouse counts since the last block into
+  the camera's look block (`+0x00` heading, `+0x04` pitch), scaled by the
+  block's zoom factors (`+0x30` / `+0x34`), plus the look markers
+  (`+0x8C`, `+0x90`, `+0x94`). Fixed stock values for now: `RADIANS_PER_COUNT`
+  0.0007, aim sensitivity 0.7 (when the `aim` binding is held), no invert, no
+  vehicle/aim zoom scaling. Counts older than 250 ms are dropped; two blocks
+  in one frame share the latched delta.
+- Raw mouse input: a dedicated `HWND_MESSAGE` thread registers
+  `RIDEV_INPUTSINK` for the mouse and drains `WM_INPUT` with
+  `GetRawInputData` into an atomic `(dx, dy)` pair (relative counts only).
+  The game window subclass handles `WM_INPUT` as a fallback. `win.rs` gained
+  the window, raw input, clip and cursor functions plus `WndClassExW`,
+  `RawInputDevice` and `Msg`.
+- Cursor lock: in gameplay the cursor is hidden (`ShowCursor(FALSE)` and
+  `SetCursor(NULL)` on the window thread) and pinned to the game window's
+  centre with a 1x1 `ClipCursor` rectangle; in menus and on the map it is
+  shown again as the arrow and clipped to the client area. The per-frame step
+  (`camera::sync_cursor`) posts `WM_APP + 0x174B` to the window thread when
+  the mode changes or every 250 ms; focus loss releases the cursor and clip.
+- `input.rs` starts the raw-input thread once the game window has focus and
+  calls `camera::set_native(focused && !menu && !wheel_open, aiming)` each
+  frame; when off it drains the counts. `hooks.rs` installs the look hook and
+  the startup line now ends `mouse look on/OFF`.
+- Tests: `cargo test -p falsekeys-controls` 40 passed, `cargo test -p
+  falsekeys-runtime` 14 passed (new: atomic pair, latched blend delta),
+  release build OK.
+- Tested in the real game (pid 32232, `hooks: ... mouse look on`, `camera: raw
+  mouse input on`, no error lines): cursor pinned at centre 1720,720 in play;
+  relative mouse moves (+700, then 0,-350, then -600 after closing the map)
+  turned the camera horizontally and vertically (`.local/camG.jpg`,
+  `.local/camH.jpg`, `.local/camK.jpg`); M opened the map, the cursor moved
+  freely to 900,500 and 2300,1000 and the map pointer followed
+  (`.local/camJ.jpg`); Esc closed the map and the cursor returned to the
+  centre; Esc opened the pause menu with a free cursor (1200,600) and the
+  second Esc closed it and re-pinned the cursor. Not seen: mouse look while
+  sitting in the beach rest pose (synthetic relative moves did not turn the
+  camera there; a W tap stood the player and look worked), aim sensitivity
+  with the right button, vehicles, the weapon wheel and a settings UI for
+  sensitivity.
+
 ## Test log
+
+### 2026-12-20: mouse look and cursor lock
+
+- Built release, 40 controls + 14 runtime tests pass; installed DLL; started
+  VODKA 0.8.1 launcher, game pid 32232. `falsekeys.log`: `hooks: ... mouse
+  look on`, `camera: raw mouse input on`, `input: state gameplay`, `input: map
+  open`, `input: map closed`, no errors.
+- `.local/movemouse.py DX DY [steps] [sleep]` sends relative `mouse_event`
+  counts (needed because `sw.py move` / pyautogui `moveTo` uses `SetCursorPos`,
+  which cannot move a cursor clipped to the 1x1 pin).
+- Screenshots: `.local/camF.jpg` (stood up after W), `.local/camG.jpg` (after
+  +700 counts), `.local/camH.jpg` (after 0,-350 counts), `.local/camI.jpg`
+  (map open with cursor at 900,500), `.local/camJ.jpg` (map cursor at
+  2300,1000), `.local/camK.jpg` (after -600 counts in play), `.local/camL.jpg`
+  (pause menu with free cursor).
 
 ### 2026-12-20: world map mouse and keyboard controls
 

@@ -549,6 +549,7 @@ pub struct Installed {
     pub input: bool,
     pub lookup: bool,
     pub map: bool,
+    pub look: bool,
 }
 
 /// Installs the action-value, pressed-bit and input-update hooks. Each group
@@ -632,6 +633,12 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
             "map: map functions do not match the supported build; map controls are off",
         ));
     }
+    crate::camera::set_base(base);
+    let look_sites = crate::camera::LOOK_PULL_CALLS.map(|call_rva| CallSite {
+        call_rva,
+        original_rva: crate::camera::LOOK_PULL,
+        replacement: crate::camera::look_pull as *const c_void,
+    });
 
     unsafe {
         match status(redirect_with_tail_jumps(base, size, &row_sites, &[])) {
@@ -653,6 +660,10 @@ pub fn install(base: usize, size: usize, notes: &mut Vec<String>, frame: fn()) -
         match status(redirect_with_tail_jumps(base, size, &map_sites, &[])) {
             Ok(()) => done.map = true,
             Err(e) => notes.push(format!("map camera hook (world map controls): {e}")),
+        }
+        match status(redirect_with_tail_jumps(base, size, &look_sites, &[])) {
+            Ok(()) => done.look = true,
+            Err(e) => notes.push(format!("mouse look hook (camera look input): {e}")),
         }
     }
     done

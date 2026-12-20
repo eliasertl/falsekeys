@@ -49,9 +49,13 @@ push one at a time. Update this file when an item is done or changes.
       the mouse moves the map's own cursor, a left drag pans (a click without
       a drag sets a destination), movement keys pan, wheel up/down zooms about
       the cursor, and wheel down leaves an interior's view. Menus and weapon
-      wheel keys and the wheel hold are done. Open: mouse camera look, menu
-      hover pointer, minigame input, and the radar / phone hold, focus combo,
-      radio menu and keypad hidden mappings.
+      wheel keys and the wheel hold are done. Mouse camera look is done
+      (`camera.rs`, ported from truekeys' camera.rs and confine.rs): raw mouse
+      input feeds the camera's own look block, the cursor is hidden and pinned
+      to the window centre in gameplay and free in menus and on the map.
+      Open: menu hover pointer, minigame input, mouse settings (sensitivity,
+      invert, vehicle / aim), vehicle camera auto-center, and the radar / phone
+      hold, focus combo, radio menu and keypad hidden mappings.
 - [x] 12. **VODKA keyboard/mouse mode conflict handling** — done: falsekeys
       switches VODKA's `bindings.ini` to `Enabled = 0` (with the old value in
       a comment) and reports it in the log; the game reads it on next start.

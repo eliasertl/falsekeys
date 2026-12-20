@@ -17,6 +17,7 @@ use falsekeys_controls::input as bindings;
 use falsekeys_controls::keymap;
 use falsekeys_controls::settings::Settings;
 
+use crate::camera;
 use crate::game;
 use crate::hooks;
 use crate::log;
@@ -630,12 +631,13 @@ fn start() -> Result<(), String> {
     let mut notes = Vec::new();
     let installed = hooks::install(base, size, &mut notes, tick);
     log::line(&format!(
-        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {} (base {base:#x})",
+        "hooks: action values {}, pressed bit {}, input update {}, hidden mapping walk {}, map camera {}, mouse look {} (base {base:#x})",
         if installed.rows { "on" } else { "OFF" },
         if installed.digital { "on" } else { "OFF" },
         if installed.input { "on" } else { "OFF" },
         if installed.lookup { "on" } else { "OFF" },
         if installed.map { "on" } else { "OFF" },
+        if installed.look { "on" } else { "OFF" },
     ));
     for note in notes {
         log::line(&format!("hooks: {note}"));
@@ -867,6 +869,9 @@ fn key_down(
 // --- Mouse wheel window procedure ----------------------------------------------------------
 
 unsafe extern "system" fn wheel_wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if camera::wndproc_before(hwnd, msg, wparam, lparam) {
+        return 0;
+    }
     if msg == win::WM_MOUSEWHEEL {
         let delta = ((wparam >> 16) as u16 as i16) as i32;
         if delta != 0 {
@@ -935,6 +940,13 @@ fn tick() {
         state.phone_on = phone;
         log::line(if phone { "input: phone open" } else { "input: phone closed" });
     }
+    // Mouse look and the cursor lock: raw mouse input starts once the game
+    // window has focus; in gameplay the cursor is pinned to the centre and
+    // hidden, in menus and on the map it is free inside the window.
+    if focus.is_some() {
+        camera::start_raw_input();
+    }
+    camera::sync_cursor(focus, !menu, now);
 
     let table = read_game_keyboard(base);
     let focused = focus.is_some();
@@ -1078,6 +1090,10 @@ fn tick() {
             *values.entry(id).or_insert(0.0) += 1.0;
         }
     }
+    // Mouse look: the mouse turns the camera in gameplay (not in menus or on
+    // the map, and not while the weapon wheel is held).
+    let look_active = focused && !menu && !wheel_open;
+    camera::set_native(look_active, aiming);
 
     // Native key path: hold the key of each on-foot native action while the
     // action is active, queueing the key edges for the game's own input queue.

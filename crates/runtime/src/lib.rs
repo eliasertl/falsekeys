@@ -12,6 +12,7 @@
 #![cfg(windows)]
 
 mod bridge;
+mod camera;
 mod data;
 mod game;
 mod hooks;
