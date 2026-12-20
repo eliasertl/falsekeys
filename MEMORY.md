@@ -818,14 +818,17 @@ tested piece of work.
   (about 210 row reads, 6 pressed-bit calls, 7 source lookups and 1 look
   call per frame). `phone_open` and `in_menu` read game memory through
   `game::readable`, which calls `VirtualQuery` for every field. In the world
-  `VirtualQuery` blocked for milliseconds per call on the process
-  address-space lock held by the streaming threads; falsekeys used almost no
-  CPU, the game's main thread only waited.
-- Fix (`crates/runtime/src/input.rs`): new `safe_read` using
-  `ReadProcessMemory` on the current process (fault-free, no `VirtualQuery`),
-  used by `phone_open` (all r8/r16/r32/r64 helpers) and `in_menu` (player
-  pointer). `game::readable` stays for startup checks (`start`,
-  `map::set_base`, `find_and_store`), which do not run per frame.
+  those `VirtualQuery` calls took about 3 ms each (63.7 ms per frame for the
+  phone check), while `ReadProcessMemory` takes 25-36 us; the likely cause is
+  waiting on the process address-space lock the streaming threads use, but
+  that was not proven. falsekeys used almost no CPU; the game's main thread
+  only waited.
+- Fix (`crates/runtime/src/game.rs`, `input.rs`, `menu.rs`): new
+  `game::read_bytes<N>` using `ReadProcessMemory` on the current process
+  (fault-free, no `VirtualQuery`), used by `phone_open` (all r8/r16/r32/r64
+  helpers), `in_menu` (player pointer) and the menu hover's `read<const N>`.
+  `game::readable` stays for startup checks (`start`, `map::set_base`,
+  `find_and_store`) and has a note not to use it per frame.
 - Tested in the real game (VODKA 0.8.1, game pid 25968): with the old build
   in the world 12.2-12.5 FPS, tick avg 63.8 ms, phone avg 63.7 ms; with the
   fix 20.0 FPS (VODKA's cap, window title `20 fps 50.0 ms/frame`), VODKA
@@ -837,6 +840,18 @@ tested piece of work.
   pass, release build OK.
 
 ## Test log
+
+### 2026-12-20: shared read helper (audit follow-up)
+
+- Moved the fault-free read into `game::read_bytes<N>` (used by `input.rs`
+  and `menu.rs`), added the per-frame warning on `game::readable`, and
+  reworded the cause as unproven. 44 controls + 16 runtime tests pass,
+  release build OK. Real game (pid 36108): `20 fps 50.0 ms/frame` in the
+  world (`.local/z8.jpg`, 60 FPS / 20 real FPS with 3x frame generation);
+  N opens the phone (`.local/z2.jpg`), Left Ctrl closes it; Esc pause menu
+  opens, the pointer moved the highlight from Map to Settings
+  (`.local/z7.jpg`), Esc back to gameplay; no error lines in
+  `falsekeys.log`.
 
 ### 2026-12-20: world FPS fix (VirtualQuery in phone check)
 
