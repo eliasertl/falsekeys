@@ -364,9 +364,9 @@ local mouse: { [string]: string } = {
     invertY = "0",
     menuHover = "1",
 }
-local MOUSE_SENSITIVITY_OPTIONS: { string } = { "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2", "3" }
-local MOUSE_AIM_OPTIONS: { string } = { "0.25", "0.5", "0.7", "1", "1.25", "1.5", "2" }
-local MOUSE_VERTICAL_OPTIONS: { string } = { "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2" }
+local MOUSE_MIN = 0.05
+local MOUSE_MAX = 10
+local MOUSE_STEP = 0.05
 
 -- The last rebind or reset sequence number saved in VISE's storage.
 do
@@ -727,22 +727,24 @@ local function poll_capture()
     end
 end
 
--- Adds a choice row for one mouse sensitivity value from a preset list.
-local function add_mouse_choice(rows: { any }, label: string, field: string, presets: { string })
-    local current = mouse[field] or ""
-    local options: { string } = {}
-    for _, value in presets do
-        table.insert(options, value)
+-- Stores a mouse setting locally and sends it to the DLL.
+local function set_mouse(field: string, value: string)
+    if mouse[field] == value then
+        return
     end
-    local index = table.find(options, current)
-    if index == nil then
-        table.insert(options, 1, current)
-        index = 1
+    if send_mouse(field, value) then
+        mouse[field] = value
     end
-    table.insert(rows, UI.choice(label, options, index, function(choice: string, _index: number)
-        if choice ~= current then
-            send_mouse(field, choice)
-        end
+end
+
+-- Adds a slider row for one mouse sensitivity value.
+local function add_mouse_slider(rows: { any }, label: string, field: string, fallback: number)
+    local n = tonumber(mouse[field] or "")
+    local current = math.clamp(if n ~= nil then n else fallback, MOUSE_MIN, MOUSE_MAX)
+    table.insert(rows, UI.slider(label, {
+        min = MOUSE_MIN, max = MOUSE_MAX, step = MOUSE_STEP, value = current, format = "%g",
+    }, function(value: number)
+        set_mouse(field, string.format("%g", value))
     end))
 end
 
@@ -772,17 +774,15 @@ local function build_rows(tabIndex: number): { any }
     end
     if tabIndex == #TABS then
         table.insert(rows, UI.header("Mouse"))
-        add_mouse_choice(rows, "Sensitivity", "sensitivity", MOUSE_SENSITIVITY_OPTIONS)
-        add_mouse_choice(rows, "Aim Sensitivity", "aimSensitivity", MOUSE_AIM_OPTIONS)
-        add_mouse_choice(rows, "Vertical Sensitivity", "verticalSensitivity", MOUSE_VERTICAL_OPTIONS)
-        local invertOn = mouse["invertY"] == "1"
-        table.insert(rows, UI.action("Invert Y", function()
-            send_mouse("invertY", if invertOn then "0" else "1")
-        end, { badge = if invertOn then "On" else "Off" }))
-        local hoverOn = mouse["menuHover"] ~= "0"
-        table.insert(rows, UI.action("Menu Hover", function()
-            send_mouse("menuHover", if hoverOn then "0" else "1")
-        end, { badge = if hoverOn then "On" else "Off" }))
+        add_mouse_slider(rows, "Sensitivity", "sensitivity", 1)
+        add_mouse_slider(rows, "Aim Sensitivity", "aimSensitivity", 0.7)
+        add_mouse_slider(rows, "Vertical Sensitivity", "verticalSensitivity", 1)
+        table.insert(rows, UI.toggle("Invert Y", mouse["invertY"] == "1", function(on: boolean)
+            set_mouse("invertY", if on then "1" else "0")
+        end))
+        table.insert(rows, UI.toggle("Menu Hover", mouse["menuHover"] ~= "0", function(on: boolean)
+            set_mouse("menuHover", if on then "1" else "0")
+        end))
         table.insert(rows, UI.header("Profiles"))
         if connected and #profileNames > 0 then
             local activeIndex = table.find(profileNames, profileName) or 1

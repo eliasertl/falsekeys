@@ -99,8 +99,9 @@ for running the console build of GTA VI 1.0.2.1 on PC, tested first on the
   `sensitivity=1;aimSensitivity=0.7;verticalSensitivity=1;invertY=0;menuHover=1`
   (`MouseSettings::field`).
 - Mouse settings flow (page -> DLL): the Settings tab has a `Mouse` group
-  with choice rows `Sensitivity`, `Aim Sensitivity` and `Vertical Sensitivity`
-  and toggle rows `Invert Y` and `Menu Hover`. A change writes
+  with `UI.slider` rows `Sensitivity`, `Aim Sensitivity` and `Vertical
+  Sensitivity` (0.05 to 10, step 0.05, `%g` number) and `UI.toggle` switches
+  `Invert Y` and `Menu Hover`. A change writes
   `vise.storage.set("mouse", "seq|field|value")` under the storage key
   `mouse`. The DLL polls the same file, applies a new command once, writes
   `keybinds.json`, reads it back, logs `settings: mouse <field> = <value>` and

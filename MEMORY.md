@@ -740,10 +740,12 @@ tested piece of work.
   `bridge.rs` applies it once per new `seq`, writes and reloads
   `keybinds.json`, logs `settings: mouse <field> = <value>`; `status.rs`
   carries `mouse` in `status.json` and the VISE mailbox.
-- `lua/falsekeys.luau`: Settings tab has a `Mouse` group: `Sensitivity`,
-  `Aim Sensitivity` and `Vertical Sensitivity` choice rows (presets, with the
-  current file value inserted first when it is not a preset) and `Invert Y` /
-  `Menu Hover` toggle rows with `On` / `Off` badges. They write
+- `lua/falsekeys.luau`: Settings tab has a `Mouse` group built from the UI
+  kit's own widgets: `UI.slider` rows `Sensitivity`, `Aim Sensitivity` and
+  `Vertical Sensitivity` (min 0.05, max 10, step 0.05, `format = "%g"`) and
+  `UI.toggle` switches `Invert Y` and `Menu Hover`. `set_mouse` updates the
+  local `mouse` field after a successful send, so the status echo matches and
+  the row list is not rebuilt (the highlight stays on the row). They write
   `vise.storage.set("mouse", "seq|field|value")`.
 - `camera.rs` takes the settings through `camera::set_mouse`: look scale
   `0.0007 * sensitivity`, aiming multiplies by `aim_sensitivity`, pitch
@@ -794,6 +796,16 @@ tested piece of work.
   submenu (Right Click did, `.local/g5.jpg`; Backspace did leave the Settings
   sub-screen, `.local/t4.jpg`), and it was not determined whether that is
   existing key-path behaviour or new.
+- Later the Mouse group was rebuilt with the UI kit's native widgets instead
+  of action badges: `UI.slider` for the three sensitivity rows and `UI.toggle`
+  for Invert Y and Menu Hover. Tested in the real game (pid 13680,
+  `.local/x3.jpg` page with sliders and switches): Right on Sensitivity
+  changed it `1` -> `1.05` (log `settings: mouse sensitivity = 1.05`, seq
+  113, `.local/x5.jpg` with the highlight still on the row), Left changed it
+  back to `1`; Enter on Menu Hover switched it Off (log `menuHover = 0`, seq
+  115, `.local/x6.jpg`) and Enter again switched it On (seq 116, `.local/x7.jpg`).
+  A mouse drag on the slider bar did nothing: VISE pages take keyboard /
+  gamepad input, so sliders change with Left / Right and switches with Enter.
 
 ## Test log
 
@@ -816,6 +828,11 @@ tested piece of work.
   Menu Hover off test `.local/w1.jpg` (Keybinds page), `.local/w3.jpg` (pause
   menu with Map still highlighted after moving the pointer to Game); then
   Menu Hover back on and `.local/final2.jpg` (gameplay, defaults restored).
+- Native widget run (game pid 13680): `.local/x3.jpg` (Settings tab with
+  `UI.slider` rows and `UI.toggle` switches), `.local/x5.jpg` (Sensitivity
+  1.05, row still highlighted), `.local/x6.jpg` (Menu Hover Off),
+  `.local/x7.jpg` (Menu Hover On); `keybinds.json` and `vise.log`
+  (`falsekeys: mouse ...`) matched each step. Values are back at defaults.
 
 ### 2026-12-20: mouse look and cursor lock
 
