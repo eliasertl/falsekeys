@@ -58,7 +58,9 @@ push one at a time. Update this file when an item is done or changes.
       Y, menu hover), status `mouse` field and `camera::set_mouse`. Menu hover
       is done (`menu.rs`, ported from truekeys' menu.rs): the item under the
       pointer gets the focus, click gating, wheel lock and the in-game
-      Settings arrows / sliders / scrollbar. Open: minigame input, vehicle
+      Settings arrows / sliders / scrollbar. The weapon wheel mouse pointer
+      (right stick hook) and the lockpick minigame mouse right stick are done
+      (minigame path built, not yet seen in a real minigame). Open: vehicle
       sensitivity / camera auto-center, aim zoom scaling, and the radar / phone
       hold, focus combo, radio menu and keypad hidden mappings.
 - [x] 12. **VODKA keyboard/mouse mode conflict handling** — done: falsekeys
