@@ -364,16 +364,38 @@ fn native_allowed(ctx: u8, in_menu: bool, phone_on: bool, wheel_open: bool, aimi
 const LOCAL_PLAYER: usize = 0x0AB5_6E38;
 const GAMEPLAY_PAD_OF_PED: usize = 0x0507_18B0;
 
+/// Fault-free read of game memory through `ReadProcessMemory`: a bad pointer
+/// returns None instead of faulting. This is used instead of `game::readable`
+/// (which calls `VirtualQuery`) in the per-frame step: `VirtualQuery` waits on
+/// the process address-space lock that the world's streaming threads hold,
+/// which cost tens of milliseconds per frame.
+fn safe_read<const N: usize>(at: usize) -> Option<[u8; N]> {
+    if at < 0x1_0000 {
+        return None;
+    }
+    let mut b = [0u8; N];
+    let ok = unsafe {
+        win::ReadProcessMemory(
+            win::GetCurrentProcess(),
+            at as *const core::ffi::c_void,
+            b.as_mut_ptr().cast(),
+            N,
+            core::ptr::null_mut(),
+        ) != 0
+    };
+    ok.then_some(b)
+}
+
 /// Whether the game is in a menu: the player does not hold the gameplay pad.
 fn in_menu(base: usize) -> bool {
+    let Some(bytes) = safe_read::<8>(base + LOCAL_PLAYER) else {
+        return true;
+    };
+    let player = usize::from_le_bytes(bytes) as *const u8;
+    if player.is_null() {
+        return true;
+    }
     unsafe {
-        if !game::readable(base + LOCAL_PLAYER, 8) {
-            return true;
-        }
-        let player = ((base + LOCAL_PLAYER) as *const *const u8).read_unaligned();
-        if player.is_null() {
-            return true;
-        }
         let gameplay_pad: unsafe extern "system" fn(*const u8, u8) -> *const u8 =
             core::mem::transmute(base + GAMEPLAY_PAD_OF_PED);
         gameplay_pad(player, 1) as usize != base + hooks::PAD_ONE
@@ -392,16 +414,16 @@ fn phone_open(base: usize) -> bool {
         at >= 0x1_0000 && (at as u64 >> 47) == 0 && at % 4 == 0
     }
     fn r8(at: usize) -> Option<u8> {
-        game::readable(at, 1).then(|| unsafe { (at as *const u8).read_unaligned() })
+        safe_read::<1>(at).map(|b| b[0])
     }
     fn r16(at: usize) -> Option<u16> {
-        game::readable(at, 2).then(|| unsafe { (at as *const u16).read_unaligned() })
+        safe_read::<2>(at).map(u16::from_le_bytes)
     }
     fn r32(at: usize) -> Option<u32> {
-        game::readable(at, 4).then(|| unsafe { (at as *const u32).read_unaligned() })
+        safe_read::<4>(at).map(u32::from_le_bytes)
     }
     fn r64(at: usize) -> Option<usize> {
-        game::readable(at, 8).then(|| unsafe { (at as *const u64).read_unaligned() as usize })
+        safe_read::<8>(at).map(|b| u64::from_le_bytes(b) as usize)
     }
     let Some(manager) = r64(base + HUD_MANAGER) else {
         return false;
