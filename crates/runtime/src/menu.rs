@@ -32,11 +32,11 @@
 //! the `<` / `>` arrows, the slider bars and the scrollbar take the button and
 //! become native Left / Right presses ([`take_lr`], [`on_control`]).
 
-use core::ffi::c_void;
 use core::sync::atomic::{
     AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
 };
 
+use crate::game;
 use crate::win;
 
 const UI_VTABLE_SLOT: usize = 0x0619_E1A0;
@@ -106,27 +106,8 @@ static LAST_ITEM: AtomicU32 = AtomicU32::new(u32::MAX);
 
 // --- Fault-free reads of the game's structures -----------------------------------------------
 
-fn raw(at: usize, out: &mut [u8]) -> bool {
-    if at < 0x1_0000 || out.is_empty() {
-        return false;
-    }
-    unsafe {
-        win::ReadProcessMemory(
-            win::GetCurrentProcess(),
-            at as *const c_void,
-            out.as_mut_ptr().cast(),
-            out.len(),
-            core::ptr::null_mut(),
-        ) != 0
-    }
-}
-
 fn read<const N: usize>(at: usize) -> [u8; N] {
-    let mut b = [0u8; N];
-    if !raw(at, &mut b) {
-        b = [0; N];
-    }
-    b
+    game::read_bytes::<N>(at).unwrap_or([0; N])
 }
 
 fn r64(at: usize) -> usize {

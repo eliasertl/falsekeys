@@ -43,9 +43,33 @@ pub fn joaat(s: &str) -> u32 {
     h.wrapping_add(h << 15)
 }
 
+/// Fault-free read of `N` bytes at `at` through `ReadProcessMemory` on this
+/// process: a bad pointer returns None instead of faulting. This is the read
+/// for per-frame code (the phone check costs 25-36 us per frame with it).
+pub fn read_bytes<const N: usize>(at: usize) -> Option<[u8; N]> {
+    if at < 0x1_0000 {
+        return None;
+    }
+    let mut b = [0u8; N];
+    let ok = unsafe {
+        win::ReadProcessMemory(
+            win::GetCurrentProcess(),
+            at as *const c_void,
+            b.as_mut_ptr().cast(),
+            N,
+            core::ptr::null_mut(),
+        ) != 0
+    };
+    ok.then_some(b)
+}
+
 /// Whether the whole range is committed readable memory. The game image can
 /// be mapped, moved or unmapped while VODKA starts, so every read of a base
 /// found earlier is checked with this first.
+///
+/// Not for per-frame code: every call is a `VirtualQuery`, and a per-frame
+/// check built on it took 64 ms per frame in the world (see MEMORY.md). Use
+/// [`read_bytes`] there.
 pub fn readable(addr: usize, len: usize) -> bool {
     if addr < 0x10000 || len == 0 || addr.checked_add(len).is_none() {
         return false;
